@@ -148,3 +148,5 @@ Swagger documentation is available at `/swagger` for interactive testing. The op
 - **Authentication Issues**: Verify JWT tokens include required roles and Azure DevOps permissions.
 - **AI Provider Switching**: Update `LLM:Provider` config and ensure Ollama is running locally if selected.
 - **Test Failures**: Verify external dependencies (Azure DevOps, OpenAI/Ollama) are accessible.
+
+[View this repository on GitDiagram](https://gitdiagram.com/CodeDriveRepeat/AzureDevopsApi)
