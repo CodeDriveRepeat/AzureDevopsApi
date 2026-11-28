@@ -171,6 +171,7 @@ namespace ADOApi.Controllers
         [HttpPost("apply/{recommendationId}")]
         [Authorize(Policy = "ADO.Contributor")]
         [ProducesResponseType(typeof(ApplyResponse), 200)]
+        [ProducesResponseType(typeof(ApplyResponse), 501)]
         public async Task<ActionResult<ApplyResponse>> ApplyRecommendation(string recommendationId, [FromBody] ApplyRequest request)
         {
             var correlationId = HttpContext.Items["CorrelationId"] as string ?? Guid.NewGuid().ToString();
@@ -190,9 +191,13 @@ namespace ADOApi.Controllers
             try
             {
                 var result = await _securityAdvisorService.ApplyRecommendationAsync(recommendationId, request);
-                auditEvent.Success = true;
+                auditEvent.Success = result.Success;
+                if (!result.Success)
+                {
+                    auditEvent.ErrorMessage = SanitizeForLog(result.ErrorMessage ?? "Recommendation application is not implemented.");
+                }
                 await _auditLogger.AuditAsync(auditEvent);
-                return Ok(result);
+                return result.Success ? Ok(result) : StatusCode(501, result);
             }
             catch (Exception ex)
             {
@@ -896,11 +901,12 @@ namespace ADOApi.Controllers
 
         [HttpPost("analysis/{prId}/rerun")]
         [Authorize(Policy = "ADO.Contributor")]
-        [ProducesResponseType(typeof(ReAnalysisResponse), 200)]
+        [ProducesResponseType(typeof(ReAnalysisResponse), 501)]
+        [ProducesResponseType(typeof(ReAnalysisResponse), 500)]
         public async Task<ActionResult<ReAnalysisResponse>> RerunAnalysis(string prId, [FromBody] ReAnalysisRequest? request = null)
         {
-            var userId = HttpContext.Items["ActorUpn"] as string ?? "unknown";
-            var userRole = GetUserRole();
+            const string message = "Pull request re-analysis is not implemented.";
+            var actorUpn = HttpContext.Items["ActorUpn"] as string;
 
             var auditEvent = new Models.AuditEvent
             {
@@ -911,54 +917,32 @@ namespace ADOApi.Controllers
                 ClientIp = HttpContext.Items["ClientIp"] as string,
                 UserAgent = HttpContext.Items["UserAgent"] as string,
                 ActorObjectId = HttpContext.Items["ActorObjectId"] as string,
-                ActorUpn = userId
+                ActorUpn = actorUpn
             };
 
+            auditEvent.Success = false;
+            auditEvent.ErrorMessage = message;
             try
             {
-                // TODO: Implement actual re-analysis logic
-                // For now, just log the event and return success
-                await _securityAdvisorService.LogSecurityEventAsync(new SecurityEvent
-                {
-                    EventType = "analysis_rerun",
-                    Organization = request?.Organization,
-                    Project = request?.Project,
-                    Repository = request?.Repository,
-                    UserId = userId,
-                    UserRole = userRole,
-                    Timestamp = DateTime.UtcNow,
-                    Properties = new Dictionary<string, object>
-                    {
-                        ["prId"] = prId,
-                        ["commitSha"] = request?.CommitSha ?? "latest"
-                    }
-                });
-
-                auditEvent.Success = true;
                 await _auditLogger.AuditAsync(auditEvent);
-
-                return Ok(new ReAnalysisResponse
-                {
-                    Success = true,
-                    AnalysisId = Guid.NewGuid().ToString(),
-                    StartedAt = DateTime.UtcNow
-                });
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error re-running analysis for PR {PrId}", prId);
-                auditEvent.Success = false;
-                auditEvent.ErrorMessage = SanitizeForLog(ex.Message);
-                await _auditLogger.AuditAsync(auditEvent);
-
+                _logger.LogError(ex, "Error auditing unsupported re-analysis for PR {PrId}", prId);
                 return StatusCode(500, new ReAnalysisResponse
                 {
                     Success = false,
-                    ErrorMessage = "An error occurred re-running analysis"
+                    ErrorMessage = "The unsupported request could not be recorded."
                 });
             }
-        }
 
+            _logger.LogWarning("Re-analysis requested for PR {PrId}, but the operation is not implemented", prId);
+            return StatusCode(501, new ReAnalysisResponse
+            {
+                Success = false,
+                ErrorMessage = message
+            });
+        }
         [HttpGet("risk-acceptance/expiring")]
         [ProducesResponseType(typeof(ExpiringRiskAcceptancesResponse), 200)]
         public async Task<ActionResult<ExpiringRiskAcceptancesResponse>> GetExpiringRiskAcceptances([FromQuery] int daysAhead = 14)

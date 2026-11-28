@@ -279,36 +279,11 @@ namespace ADOApi.Services
                     throw new InvalidOperationException("Recommendation must be approved before applying");
                 }
 
-                // This is a placeholder - in production, this would:
-                // 1. Create a new branch
-                // 2. Apply the code changes
-                // 3. Commit the changes
-                // 4. Create a pull request
-
-                var response = new ApplyResponse
+                return new ApplyResponse
                 {
-                    Success = true,
-                    CommitId = Guid.NewGuid().ToString(),
-                    PullRequestUrl = $"https://dev.azure.com/org/project/_git/repo/pullrequest/{Guid.NewGuid()}"
+                    Success = false,
+                    ErrorMessage = "Applying recommendations is not implemented."
                 };
-
-                _logger.LogInformation("Applied recommendation {RecommendationId} via commit {CommitId}",
-                    recommendationId, response.CommitId);
-
-                // Log security event for recommendation application
-                await LogSecurityEventAsync(new SecurityEvent
-                {
-                    EventType = "recommendation_applied",
-                    FindingId = recommendation.FindingId,
-                    Timestamp = DateTime.UtcNow,
-                    Properties = new Dictionary<string, object>
-                    {
-                        ["recommendationId"] = recommendationId,
-                        ["commitId"] = response.CommitId
-                    }
-                });
-
-                return response;
             });
         }
 
