@@ -171,6 +171,7 @@ namespace ADOApi.Controllers
         [HttpPost("apply/{recommendationId}")]
         [Authorize(Policy = "ADO.Contributor")]
         [ProducesResponseType(typeof(ApplyResponse), 200)]
+        [ProducesResponseType(typeof(ApplyResponse), 501)]
         public async Task<ActionResult<ApplyResponse>> ApplyRecommendation(string recommendationId, [FromBody] ApplyRequest request)
         {
             var correlationId = HttpContext.Items["CorrelationId"] as string ?? Guid.NewGuid().ToString();
@@ -190,9 +191,13 @@ namespace ADOApi.Controllers
             try
             {
                 var result = await _securityAdvisorService.ApplyRecommendationAsync(recommendationId, request);
-                auditEvent.Success = true;
+                auditEvent.Success = result.Success;
+                if (!result.Success)
+                {
+                    auditEvent.ErrorMessage = SanitizeForLog(result.ErrorMessage ?? "Recommendation application is not implemented.");
+                }
                 await _auditLogger.AuditAsync(auditEvent);
-                return Ok(result);
+                return result.Success ? Ok(result) : StatusCode(501, result);
             }
             catch (Exception ex)
             {
