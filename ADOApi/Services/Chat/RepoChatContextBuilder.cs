@@ -81,8 +81,7 @@ namespace ADOApi.Services.Chat
                             // GitItem.Content is a stream, we need to read it
                             if (fileItem?.Content != null)
                             {
-                                using var reader = new StreamReader(fileItem.Content);
-                                var content = await reader.ReadToEndAsync();
+                                var content = fileItem.Content;
 
                                 // Truncate content to reasonable size
                                 var truncatedContent = content.Length > 2000
@@ -114,8 +113,7 @@ namespace ADOApi.Services.Chat
 
                             if (fileItem?.Content != null)
                             {
-                                using var reader = new StreamReader(fileItem.Content);
-                                var content = await reader.ReadToEndAsync();
+                                var content = fileItem.Content;
 
                                 var truncatedContent = content.Length > 1000
                                     ? content.Substring(0, 1000) + "..."

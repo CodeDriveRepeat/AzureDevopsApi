@@ -107,9 +107,9 @@ namespace ADOApi.Controllers
                     return Ok(System.Text.Json.JsonSerializer.Serialize(new { answer = "Insufficient data", supportingWorkItemIds = new int[] { }, confidence = 0.0, followUpQuestions = new string[] { } }));
                 }
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                return StatusCode(500, $"An error occurred: {ex.Message}");
+                throw;
             }
         }
 

@@ -69,15 +69,9 @@ namespace ADOApi.Controllers
             }
             catch (Exception ex)
             {
-                // Return error response
-                return Ok(new RepoChatResponse
-                {
-                    Reply = "An error occurred while processing your request. Please try again.",
-                    Confidence = 0.0,
-                    Sources = new List<ChatSource>(),
-                    Proposals = new List<WorkItemProposalDraft>(),
-                    Notes = $"Error: {ex.Message}"
-                });
+                HttpContext.RequestServices.GetRequiredService<ILogger<RepoChatController>>()
+                    .LogError(ex, "Repository chat failed");
+                return Problem(statusCode: 502, title: "Repository chat is unavailable.");
             }
         }
 

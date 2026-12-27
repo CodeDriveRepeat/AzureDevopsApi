@@ -53,6 +53,28 @@ namespace ADOApi.Tests
         }
 
         [Fact]
+        public async Task OllamaClient_UsesConfiguredEndpoint()
+        {
+            Uri? requested = null;
+            var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Ollama:BaseUrl"] = "https://model.example.test:11435", ["Ollama:Model"] = "model"
+            }).Build();
+            using var httpClient = new HttpClient(new MockHttpMessageHandler((request, _) =>
+            {
+                requested = request.RequestUri;
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("{\"response\":\"ok\"}", System.Text.Encoding.UTF8, "application/json")
+                });
+            }));
+            var factory = new Mock<IHttpClientFactory>();
+            factory.Setup(x => x.CreateClient("Ollama")).Returns(httpClient);
+            Assert.Equal("ok", await new OllamaClient(factory.Object, config).GenerateAsync("system", "user"));
+            Assert.Equal("https://model.example.test:11435/api/generate", requested!.AbsoluteUri);
+        }
+
+        [Fact]
         public void LLMProvider_DefaultsToAzureOpenAI()
         {
             // This test verifies the factory logic in Program.cs

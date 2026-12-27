@@ -1,4 +1,4 @@
-﻿using ADOApi.Services;
+using ADOApi.Services;
 using ADOApi.Interfaces;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -41,9 +41,9 @@ namespace ADOApi.Controllers
                 Response.Headers["ETag"] = etag;
                 return Ok(iterations);
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                return StatusCode(500, $"Error: {ex.Message}");
+                throw;
             }
         }
         [HttpGet("projects")]
@@ -67,9 +67,9 @@ namespace ADOApi.Controllers
                 Response.Headers["ETag"] = etag;
                 return Ok(projects);
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                return StatusCode(500, $"Error: {ex.Message}");
+                throw;
             }
         }
     }

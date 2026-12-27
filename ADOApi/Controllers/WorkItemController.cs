@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
@@ -65,9 +65,9 @@ namespace ADOApi.Controllers
                 Response.Headers["ETag"] = etag;
                 return Ok(workItemTypes);
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                return StatusCode(500, $"Error: {ex.Message}");
+                throw;
             }
         }
         [HttpGet("workitemforproject")]
@@ -77,9 +77,9 @@ namespace ADOApi.Controllers
                 List<WorkItem> workItems = await _azureDevOpsService.GetAllWorkItemsForProjectAsync(project);
                 return Ok(workItems);
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                return StatusCode(500, $"Error: {ex.Message}");
+                throw;
             }
         }
         [HttpGet("workitemsassignedtouser")]
@@ -90,9 +90,9 @@ namespace ADOApi.Controllers
                 List<WorkItem> workItems = await _azureDevOpsService.GetMyAssignedWorkItemsAsync(project, UserIdentifier);
                 return Ok(workItems);
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                return StatusCode(500, $"Error: {ex.Message}");
+                throw;
             }
         }        
         [HttpGet("workitemsbytype")]
@@ -103,9 +103,9 @@ namespace ADOApi.Controllers
                 var workItems = await _azureDevOpsService.GetWorkItemsByTypeAsync(project, workItemType);
                 return Ok(workItems);
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                return StatusCode(500, $"Error: {ex.Message}");
+                throw;
             }
         }
         [HttpPost]
@@ -152,7 +152,7 @@ namespace ADOApi.Controllers
                 evt.Success = false;
                 evt.ErrorMessage = ex.Message;
                 await _auditLogger.AuditAsync(evt);
-                return StatusCode(500, $"Error adding work item: {ex.Message}");
+                throw;
             }
         }
         [HttpPut("{workItemId}")]
@@ -215,7 +215,7 @@ namespace ADOApi.Controllers
                 evt.Success = false;
                 evt.ErrorMessage = ex.Message;
                 await _auditLogger.AuditAsync(evt);
-                return StatusCode(500, $"Error updating work item: {ex.Message}");
+                throw;
             }
         }
         [HttpGet("workitembyid")]
@@ -236,7 +236,7 @@ namespace ADOApi.Controllers
             catch (AzureDevOpsApiException ex)
             {
                 // Handle the exception and return an appropriate error response
-                return StatusCode(500, $"An error occurred while retrieving the work item: {ex.Message}");
+                throw;
             }
         }
         [HttpGet("recent")]
@@ -247,9 +247,9 @@ namespace ADOApi.Controllers
                 var workItems = await _azureDevOpsService.GetRecentWorkItemsAsync();
                 return Ok(workItems);
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                return StatusCode(500, $"Error retrieving recent work items: {ex.Message}");
+                throw;
             }
         }
         [HttpGet("{workItemId}")]
@@ -265,9 +265,9 @@ namespace ADOApi.Controllers
                 var workItem = await _azureDevOpsService.GetWorkItemByIdAsync(workItemId, project);
                 return Ok(workItem);
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                return StatusCode(500, $"Error retrieving work item: {ex.Message}");
+                throw;
             }
         }
         [HttpGet("project/{project}")]
@@ -278,9 +278,9 @@ namespace ADOApi.Controllers
                 var workItems = await _azureDevOpsService.GetAllWorkItemsForProjectAsync(project);
                 return Ok(workItems);
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                return StatusCode(500, $"Error retrieving project work items: {ex.Message}");
+                throw;
             }
         }
         [HttpGet("assigned/{project}/{userIdentifier}")]
@@ -291,9 +291,9 @@ namespace ADOApi.Controllers
                 var workItems = await _azureDevOpsService.GetMyAssignedWorkItemsAsync(project, userIdentifier);
                 return Ok(workItems);
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                return StatusCode(500, $"Error retrieving assigned work items: {ex.Message}");
+                throw;
             }
         }
 
@@ -331,7 +331,7 @@ namespace ADOApi.Controllers
                 evt.ErrorMessage = ex.Message;
                 await _auditLogger.AuditAsync(evt);
                 _logger.LogError(ex, "Error creating work item template");
-                return StatusCode(500, new { error = "Failed to create template", details = ex.Message });
+                throw;
             }
         }
 
@@ -349,7 +349,7 @@ namespace ADOApi.Controllers
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error retrieving work item templates");
-                return StatusCode(500, new { error = "Failed to retrieve templates", details = ex.Message });
+                throw;
             }
         }
 
@@ -382,7 +382,7 @@ namespace ADOApi.Controllers
                 evt.ErrorMessage = ex.Message;
                 await _auditLogger.AuditAsync(evt);
                 _logger.LogError(ex, "Error creating work item from template");
-                return StatusCode(500, new { error = "Failed to create work item from template", details = ex.Message });
+                throw;
             }
         }
 
@@ -415,7 +415,7 @@ namespace ADOApi.Controllers
                 evt.ErrorMessage = ex.Message;
                 await _auditLogger.AuditAsync(evt);
                 _logger.LogError(ex, "Error deleting work item template");
-                return StatusCode(500, new { error = "Failed to delete template", details = ex.Message });
+                throw;
             }
         }
 
@@ -449,7 +449,7 @@ namespace ADOApi.Controllers
                 evt.ErrorMessage = ex.Message;
                 await _auditLogger.AuditAsync(evt);
                 _logger.LogError(ex, "Error adding work item relation");
-                return StatusCode(500, new { error = "Failed to add relation", details = ex.Message });
+                throw;
             }
         }
 
@@ -483,7 +483,7 @@ namespace ADOApi.Controllers
                 evt.ErrorMessage = ex.Message;
                 await _auditLogger.AuditAsync(evt);
                 _logger.LogError(ex, "Error removing work item relation");
-                return StatusCode(500, new { error = "Failed to remove relation", details = ex.Message });
+                throw;
             }
         }
 
@@ -498,7 +498,7 @@ namespace ADOApi.Controllers
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error retrieving work item relations");
-                return StatusCode(500, new { error = "Failed to retrieve relations", details = ex.Message });
+                throw;
             }
         }
 
@@ -513,7 +513,7 @@ namespace ADOApi.Controllers
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error retrieving related work items");
-                return StatusCode(500, new { error = "Failed to retrieve related work items", details = ex.Message });
+                throw;
             }
         }
 
@@ -535,7 +535,7 @@ namespace ADOApi.Controllers
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error filtering work items");
-                return StatusCode(500, new { error = "Failed to filter work items", details = ex.Message });
+                throw;
             }
         }
     }

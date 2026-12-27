@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
@@ -70,8 +70,10 @@ namespace ADOApi.Services
         {
             try
             {
-                var workItems = await _workItemTrackingHttpClient.GetWorkItemsAsync(ids, expand: expand);
-                return workItems.ToList();
+                var workItems = new List<WorkItem>();
+                foreach (var batch in ids.Distinct().Chunk(200))
+                    workItems.AddRange(await _workItemTrackingHttpClient.GetWorkItemsAsync(batch, expand: expand));
+                return workItems;
             }
             catch (Exception ex)
             {
@@ -325,18 +327,17 @@ namespace ADOApi.Services
             }
         }
 
-        public async Task<List<GitRepository>> GetIterationsAsync(string project)
+        public async Task<List<string>> GetIterationsAsync(string project)
         {
-            try
+            var root = await _workItemTrackingHttpClient.GetClassificationNodeAsync(
+                project, TreeStructureGroup.Iterations, depth: 14);
+            static IEnumerable<string> Paths(WorkItemClassificationNode node)
             {
-                var repositories = await _gitHttpClient.GetRepositoriesAsync(project);
-                return repositories.ToList();
+                yield return node.Path ?? node.Name;
+                foreach (var child in node.Children ?? Enumerable.Empty<WorkItemClassificationNode>())
+                    foreach (var path in Paths(child)) yield return path;
             }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Failed to get iterations");
-                throw;
-            }
+            return Paths(root).ToList();
         }
 
         // Work Item Relations Implementation
@@ -353,7 +354,7 @@ namespace ADOApi.Services
                         Value = new
                         {
                             rel = relation.RelationType,
-                            url = $"https://dev.azure.com/{_workItemTrackingHttpClient.BaseAddress.Host}/_apis/wit/workItems/{relation.TargetWorkItemId}",
+                            url = $"{_workItemTrackingHttpClient.BaseAddress.ToString().TrimEnd('/')}/_apis/wit/workItems/{relation.TargetWorkItemId}",
                             attributes = new Dictionary<string, object>
                             {
                                 { "comment", relation.Comment ?? string.Empty }
@@ -472,19 +473,21 @@ namespace ADOApi.Services
             {
                 if (rev.HasValue)
                 {
-                    var current = await _workItemTrackingHttpClient.GetWorkItemAsync(workItemId, expand: WorkItemExpand.None);
-                    if (current == null)
+                    // The server tests the revision atomically with the update.
+                    patchDocument.Insert(0, new JsonPatchOperation
                     {
-                        throw new AzureDevOpsApiException($"Work item {workItemId} not found");
-                    }
-
-                    if (current.Rev != rev.Value)
-                    {
-                        throw new AzureDevOpsApiException("Revision mismatch", System.Net.HttpStatusCode.Conflict, "Revision does not match current work item revision");
-                    }
+                        Operation = Operation.Test,
+                        Path = "/rev",
+                        Value = rev.Value
+                    });
                 }
 
                 return await _workItemTrackingHttpClient.UpdateWorkItemAsync(patchDocument, workItemId);
+            }
+            catch (AzureDevOpsApiException) { throw; }
+            catch (VssServiceException ex) when (ex.Message.Contains("revision", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new AzureDevOpsApiException("Revision mismatch", System.Net.HttpStatusCode.Conflict, "REVISION_MISMATCH");
             }
             catch (Exception ex)
             {

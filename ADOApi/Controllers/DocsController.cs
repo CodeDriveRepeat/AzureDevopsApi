@@ -102,9 +102,10 @@ namespace ADOApi.Controllers
                         {
                             existingFile = await _repositoryService.GetFileContentAsync(request.Project, request.RepositoryId, file.FileName, request.Branch);
                         }
-                        catch
+                        catch (ADOApi.Exceptions.AzureDevOpsApiException ex)
+                            when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
                         {
-                            // File does not exist
+                            // Azure DevOps reports a missing path with TF401174.
                         }
 
                         GitPush push;
@@ -128,6 +129,12 @@ namespace ADOApi.Controllers
                     catch (Exception ex)
                     {
                         _logger.LogError(ex, "Error writing file {FileName}", file.FileName);
+                        await _auditLogger.AuditAsync(new AuditEvent
+                        {
+                            Action = "Docs apply", Project = request.Project, RepositoryId = request.RepositoryId,
+                            Success = false, TargetId = string.Join(",", response.FilesWritten)
+                        });
+                        return StatusCode(502, new { error = "Documentation write failed", response.FilesWritten, failedFile = file.FileName });
                     }
                 }
 

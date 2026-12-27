@@ -1,4 +1,4 @@
-﻿using Microsoft.TeamFoundation.WorkItemTracking.WebApi;
+using Microsoft.TeamFoundation.WorkItemTracking.WebApi;
 using Microsoft.TeamFoundation.WorkItemTracking.WebApi.Models;
 using Microsoft.VisualStudio.Services.Common;
 using Microsoft.VisualStudio.Services.WebApi;
@@ -47,15 +47,16 @@ namespace ADOApi.Services
         public AzureDevOpsService(
             IWorkItemService workItemService,
             ILogger<AzureDevOpsService> logger,
-            VssConnection connection,
+            ProjectHttpClient projectClient,
+            WorkItemTrackingHttpClient workItemTrackingHttpClient,
             ResiliencePolicies policies,
             ICachingService cache,
             IConfiguration configuration)
         {
             _workItemService = workItemService;
             _logger = logger;
-            _projectClient = connection.GetClient<ProjectHttpClient>();
-            _workItemTrackingHttpClient = connection.GetClient<WorkItemTrackingHttpClient>();
+            _projectClient = projectClient;
+            _workItemTrackingHttpClient = workItemTrackingHttpClient;
             _policies = policies;
             _cache = cache;
             _configuration = configuration;
@@ -117,7 +118,7 @@ namespace ADOApi.Services
                 return await _cache.GetOrSetAsync<List<string>>(key, async () =>
                 {
                     var iterations = await _workItemService.GetIterationsAsync(project);
-                    return iterations.Select(i => i.Name).ToList();
+                    return iterations;
                 }, TimeSpan.FromMinutes(minutes));
             }
             catch (Exception ex)
@@ -129,28 +130,26 @@ namespace ADOApi.Services
 
         public async Task<List<WorkItem>> GetWorkItemsByTypeAsync(string project, string workItemType)
         {
-            // Implementation for retrieving work items by type
-            throw new NotImplementedException();
+            var result = await _workItemService.QueryByWiqlAsync(new Wiql
+            {
+                Query = $"SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = '{WiqlValue.Validate(project)}' AND [System.WorkItemType] = '{WiqlValue.Validate(workItemType)}'"
+            }, project);
+            return result.WorkItems.Any()
+                ? await _workItemService.GetWorkItemsAsync(result.WorkItems.Select(x => x.Id))
+                : new List<WorkItem>();
         }
 
         public async Task<string> CreatePersonalAccessTokenAsync(string displayName, string scope, DateTime validTo, bool allOrgs = false)
         {
             // Implementation for creating a personal access token
-            throw new NotImplementedException();
+            throw new AzureDevOpsApiException("This operation is not supported by the service identity", System.Net.HttpStatusCode.NotImplemented);
         }
 
         public async Task<List<PatResponse>> GetTokensAsync()
         {
             // Implementation for retrieving personal access tokens
             // Return metadata as PatResponse without token values (AccessToken left empty)
-            return _patMetadataStore.Select(m => new PatResponse
-            {
-                AccessToken = string.Empty,
-                DisplayName = m.DisplayName,
-                Scope = m.Scope,
-                ValidTo = m.ValidTo,
-                AllOrgs = m.AllOrgs
-            }).ToList();
+            throw new AzureDevOpsApiException("PAT inventory requires a delegated identity and persistent metadata storage", System.Net.HttpStatusCode.NotImplemented);
         }
 
         public Task StorePatMetadataAsync(PatMetadata metadata)
@@ -163,14 +162,33 @@ namespace ADOApi.Services
 
         public async Task<int> AddWorkItemAsync(string project, string workItemType, string title, string description, string assignedTo, string tag, double? effortHours = null, string? comments = null, int? parentId = null)
         {
-            // Implementation for adding a new work item
-            throw new NotImplementedException();
+            var patch = new JsonPatchDocument
+            {
+                new JsonPatchOperation { Operation = Operation.Add, Path = "/fields/System.Title", Value = title }
+            };
+            foreach (var (field, value) in new (string, object?)[]
+            {
+                ("System.Description", description), ("System.AssignedTo", assignedTo), ("System.Tags", tag),
+                ("Microsoft.VSTS.Scheduling.OriginalEstimate", effortHours), ("System.History", comments)
+            })
+            {
+                if (value != null && value is not "")
+                    patch.Add(new JsonPatchOperation { Operation = Operation.Add, Path = "/fields/" + field, Value = value });
+            }
+            if (parentId.HasValue)
+            {
+                var parent = await _workItemService.GetWorkItemAsync(parentId.Value);
+                patch.Add(new JsonPatchOperation { Operation = Operation.Add, Path = "/relations/-",
+                    Value = new { rel = "System.LinkTypes.Hierarchy-Reverse", url = parent.Url } });
+            }
+            var created = await _workItemService.CreateWorkItemAsync(patch, project, workItemType);
+            return created.Id ?? throw new InvalidOperationException("Azure DevOps returned no work item ID.");
         }
 
         public async Task<List<RecentWorkItem>> GetRecentWorkItemsAsync()
         {
             // Implementation for retrieving recent work items
-            throw new NotImplementedException();
+            throw new AzureDevOpsApiException("This operation is not supported by the service identity", System.Net.HttpStatusCode.NotImplemented);
         }
 
         public async Task<bool> UpdateWorkItemAsync(int workItemId, string state, string comment, string assignedUser, int? priority, double? remainingEffortHours, double? completedEffortHours, string? tag, int? rev = null)
@@ -396,7 +414,7 @@ namespace ADOApi.Services
             {
                 var query = new Wiql()
                 {
-                    Query = $"SELECT [System.Id] FROM WorkItems WHERE [System.WorkItemType] = 'Template' AND [System.TeamProject] = '{project}'"
+                    Query = $"SELECT [System.Id] FROM WorkItems WHERE [System.WorkItemType] = 'Template' AND [System.TeamProject] = '{WiqlValue.Validate(project)}'"
                 };
 
                 var queryResult = await _workItemService.QueryByWiqlAsync(query, project);
@@ -504,7 +522,7 @@ namespace ADOApi.Services
             {
                 var query = new Wiql()
                 {
-                    Query = $"SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = '{project}'"
+                    Query = $"SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = '{WiqlValue.Validate(project)}'"
                 };
 
                 var queryResult = await _workItemService.QueryByWiqlAsync(query, project);
@@ -529,7 +547,7 @@ namespace ADOApi.Services
             {
                 var query = new Wiql()
                 {
-                    Query = $"SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = '{project}' AND [System.AssignedTo] = '{userIdentifier}'"
+                    Query = $"SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = '{WiqlValue.Validate(project)}' AND [System.AssignedTo] = '{WiqlValue.Validate(userIdentifier)}'"
                 };
 
                 var queryResult = await _workItemService.QueryByWiqlAsync(query, project);
@@ -561,36 +579,8 @@ namespace ADOApi.Services
         }
 
         // Work Item Relations
-        public async Task<bool> AddWorkItemRelationAsync(int workItemId, WorkItemRelationRequest relation)
-        {
-            try
-            {
-                var patchDocument = new JsonPatchDocument();
-                patchDocument.Add(
-                    new JsonPatchOperation
-                    {
-                        Operation = Operation.Add,
-                        Path = "/relations/-",
-                        Value = new
-                        {
-                            rel = relation.RelationType,
-                            url = $"{_workItemTrackingHttpClient.BaseAddress}/_apis/wit/workItems/{relation.TargetWorkItemId}",
-                            attributes = new Dictionary<string, object>
-                            {
-                                { "comment", relation.Comment ?? string.Empty }
-                            }
-                        }
-                    });
-
-                var workItem = await _workItemService.UpdateWorkItemAsync(patchDocument, workItemId, null);
-                return workItem != null;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Failed to add work item relation");
-                throw new AzureDevOpsApiException("Failed to add work item relation", ex);
-            }
-        }
+        public Task<bool> AddWorkItemRelationAsync(int workItemId, WorkItemRelationRequest relation)
+            => _workItemService.AddWorkItemRelationAsync(workItemId, relation);
 
         public async Task<bool> RemoveWorkItemRelationAsync(int workItemId, int targetWorkItemId, string relationType)
         {
@@ -643,7 +633,7 @@ namespace ADOApi.Services
 
                 var workItemIds = queryResult.WorkItems.Select(wi => wi.Id).ToArray();
                 var workItems = await _policies.ExecuteAsync(async () =>
-                    await _workItemTrackingHttpClient.GetWorkItemsAsync(workItemIds));
+                    await _workItemService.GetWorkItemsAsync(workItemIds));
 
                 return workItems.Select(wi => new WorkItem
                 {
@@ -673,26 +663,26 @@ namespace ADOApi.Services
             var conditions = new List<string>();
             
             // Required project condition
-            conditions.Add($"[System.TeamProject] = '{filter.Project}'");
+            conditions.Add($"[System.TeamProject] = '{WiqlValue.Validate(filter.Project)}'");
 
             // Work item types
             if (filter.WorkItemTypes?.Any() == true)
             {
-                var types = string.Join("', '", filter.WorkItemTypes);
+                var types = string.Join("', '", filter.WorkItemTypes.Select(WiqlValue.Validate));
                 conditions.Add($"[System.WorkItemType] IN ('{types}')");
             }
 
             // States
             if (filter.States?.Any() == true)
             {
-                var states = string.Join("', '", filter.States);
+                var states = string.Join("', '", filter.States.Select(WiqlValue.Validate));
                 conditions.Add($"[System.State] IN ('{states}')");
             }
 
             // Assigned to
             if (filter.AssignedTo?.Any() == true)
             {
-                var users = string.Join("', '", filter.AssignedTo);
+                var users = string.Join("', '", filter.AssignedTo.Select(WiqlValue.Validate));
                 conditions.Add($"[System.AssignedTo] IN ('{users}')");
             }
 
@@ -709,15 +699,15 @@ namespace ADOApi.Services
             // Tags
             if (filter.Tags?.Any() == true)
             {
-                var tags = string.Join("' AND [System.Tags] CONTAINS '", filter.Tags);
+                var tags = string.Join("' AND [System.Tags] CONTAINS '", filter.Tags.Select(WiqlValue.Validate));
                 conditions.Add($"[System.Tags] CONTAINS '{tags}'");
             }
 
             // Title and description
             if (!string.IsNullOrEmpty(filter.TitleContains))
-                conditions.Add($"[System.Title] CONTAINS '{filter.TitleContains}'");
+                conditions.Add($"[System.Title] CONTAINS '{WiqlValue.Validate(filter.TitleContains)}'");
             if (!string.IsNullOrEmpty(filter.DescriptionContains))
-                conditions.Add($"[System.Description] CONTAINS '{filter.DescriptionContains}'");
+                conditions.Add($"[System.Description] CONTAINS '{WiqlValue.Validate(filter.DescriptionContains)}'");
 
             // Priority
             if (filter.Priority.HasValue)
@@ -725,9 +715,9 @@ namespace ADOApi.Services
 
             // Effort hours range
             if (filter.EffortHoursMin.HasValue)
-                conditions.Add($"[Microsoft.VSTS.Scheduling.Effort] >= {filter.EffortHoursMin.Value}");
+                conditions.Add($"[Microsoft.VSTS.Scheduling.Effort] >= {filter.EffortHoursMin.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
             if (filter.EffortHoursMax.HasValue)
-                conditions.Add($"[Microsoft.VSTS.Scheduling.Effort] <= {filter.EffortHoursMax.Value}");
+                conditions.Add($"[Microsoft.VSTS.Scheduling.Effort] <= {filter.EffortHoursMax.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
 
             return $"SELECT [System.Id] FROM WorkItems WHERE {string.Join(" AND ", conditions)}";
         }

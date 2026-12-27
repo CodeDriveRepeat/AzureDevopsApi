@@ -45,12 +45,15 @@ namespace ADOApi.Services
             if (proposals == null || !proposals.Any())
                 throw new ArgumentException("Proposals list cannot be null or empty", nameof(proposals));
 
+            await using var transaction = await _context.Database.BeginTransactionAsync();
             var persistedProposalIds = new List<int>();
+            var run = new AgentRun { RepoKey = repoKey, RunType = "ChatProposal", Status = "Succeeded", CompletedUtc = DateTime.UtcNow };
+            _context.AgentRuns.Add(run);
 
             foreach (var proposal in proposals)
             {
                 // Validate proposal
-                if (proposal.Confidence < 0.8)
+                if (!double.IsFinite(proposal.Confidence) || proposal.Confidence < 0.8 || proposal.Confidence > 1)
                 {
                     _logger.LogWarning("Proposal rejected due to low confidence: {Confidence} for repo {RepoKey}",
                         proposal.Confidence, repoKey);
@@ -86,7 +89,7 @@ namespace ADOApi.Services
                 var agentDecision = new AgentDecision
                 {
                     RepoKey = repoKey,
-                    RunId = Guid.Empty, // Use empty GUID for chat-generated decisions without a specific run
+                    RunId = run.Id,
                     DecisionType = "WorkItemProposal",
                     TargetType = "Proposal",
                     TargetId = proposalEntity.Id.ToString(),
@@ -106,6 +109,7 @@ namespace ADOApi.Services
                     proposalEntity.Id, repoKey, chatMessageId);
             }
 
+            await transaction.CommitAsync();
             return persistedProposalIds;
         }
 
@@ -117,12 +121,15 @@ namespace ADOApi.Services
             if (proposals == null || !proposals.Any())
                 throw new ArgumentException("Proposals list cannot be null or empty", nameof(proposals));
 
+            await using var transaction = await _context.Database.BeginTransactionAsync();
             var persistedProposalIds = new List<int>();
+            var run = new AgentRun { RepoKey = repoKey, RunType = "ChatProposal", Status = "Succeeded", CompletedUtc = DateTime.UtcNow };
+            _context.AgentRuns.Add(run);
 
             foreach (var proposal in proposals)
             {
                 // Validate confidence >= configured threshold (0.8)
-                if (proposal.Confidence < 0.8)
+                if (!double.IsFinite(proposal.Confidence) || proposal.Confidence < 0.8 || proposal.Confidence > 1)
                 {
                     _logger.LogWarning("Proposal rejected due to low confidence: {Confidence} for repo {RepoKey}",
                         proposal.Confidence, repoKey);
@@ -162,7 +169,7 @@ namespace ADOApi.Services
                 var agentDecision = new AgentDecision
                 {
                     RepoKey = repoKey,
-                    RunId = Guid.Empty, // Use empty GUID for chat-generated decisions without a specific run
+                    RunId = run.Id,
                     DecisionType = "WorkItemProposal",
                     TargetType = "Proposal",
                     TargetId = proposalEntity.Id.ToString(),
@@ -182,6 +189,7 @@ namespace ADOApi.Services
                     proposalEntity.Id, repoKey, chatMessageId);
             }
 
+            await transaction.CommitAsync();
             return persistedProposalIds;
         }
     }

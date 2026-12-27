@@ -23,8 +23,6 @@ using Microsoft.TeamFoundation.Core.WebApi;
 using Microsoft.TeamFoundation.SourceControl.WebApi;
 using Microsoft.VisualStudio.Services.Common;
 using Microsoft.SemanticKernel;
-using Microsoft.SemanticKernel.Connectors.OpenAI;
-using Azure.AI.OpenAI;
 using IAuthService = ADOApi.Interfaces.IAuthenticationService;
 using AuthService = ADOApi.Services.AuthenticationService;
 using Microsoft.EntityFrameworkCore;
@@ -42,59 +40,29 @@ builder.Configuration.AddUserSecrets(typeof(Program).Assembly, optional: true);
 var kvUri = builder.Configuration["KeyVault:VaultUri"];
 if (!string.IsNullOrEmpty(kvUri))
 {
-    try
-    {
-        var credential = new Azure.Identity.DefaultAzureCredential();
-        builder.Configuration.AddAzureKeyVault(new Uri(kvUri), credential);
-    }
-    catch (Exception)
-    {
-        // Swallow here; startup will validate secrets and fail fast if necessary
-    }
+    var credential = new Azure.Identity.DefaultAzureCredential();
+    builder.Configuration.AddAzureKeyVault(new Uri(kvUri), credential);
 }
 
 // Add services to the container.
 builder.Services.AddMemoryCache();
 builder.Services.AddHttpClient();
 
-// Configure authentication conditionally based on environment
-if (builder.Environment.IsDevelopment())
+// Require authentication in every environment; tests replace the authentication handler.
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddMicrosoftIdentityWebApi(builder.Configuration.GetSection("AzureAd"));
+builder.Services.Configure<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme,
+    options => options.TokenValidationParameters.RoleClaimType = "roles");
+builder.Services.AddAuthorization(options =>
 {
-    // In development, allow anonymous access for easier testing
-    builder.Services.AddAuthentication();
-    builder.Services.AddAuthorization(options =>
-    {
-        options.AddPolicy("ADO.ReadOnly", policy => policy.RequireAssertion(_ => true));
-        options.AddPolicy("ADO.Contributor", policy => policy.RequireAssertion(_ => true));
-        options.AddPolicy("ADO.Admin", policy => policy.RequireAssertion(_ => true));
-    });
-}
-else
-{
-    // Configure Microsoft Identity Web (Azure AD) JWT Bearer authentication
-    builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-        .AddMicrosoftIdentityWebApi(builder.Configuration.GetSection("AzureAd"));
-
-    // Configure role claim mapping
-    builder.Services.Configure<JwtBearerOptions>(
-        JwtBearerDefaults.AuthenticationScheme, options =>
-        {
-            options.TokenValidationParameters.RoleClaimType = "roles";
-        });
-
-    // Authorization: require auth by default and add role-based policies
-    builder.Services.AddAuthorization(options =>
-    {
-        // Require authenticated user for all endpoints unless [AllowAnonymous]
-        options.FallbackPolicy = new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder()
-            .RequireAuthenticatedUser()
-            .Build();
-
-        options.AddPolicy("ADO.ReadOnly", policy => policy.RequireRole("ADO.ReadOnly"));
-        options.AddPolicy("ADO.Contributor", policy => policy.RequireRole("ADO.Contributor"));
-        options.AddPolicy("ADO.Admin", policy => policy.RequireRole("ADO.Admin"));
-    });
-}
+    options.FallbackPolicy = new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder()
+        .RequireAuthenticatedUser().Build();
+    options.AddPolicy("ADO.ReadOnly", policy => policy.RequireAuthenticatedUser()
+        .RequireRole("ADO.ReadOnly", "ADO.Contributor", "ADO.Admin"));
+    options.AddPolicy("ADO.Contributor", policy => policy.RequireAuthenticatedUser()
+        .RequireRole("ADO.Contributor", "ADO.Admin"));
+    options.AddPolicy("ADO.Admin", policy => policy.RequireAuthenticatedUser().RequireRole("ADO.Admin"));
+});
 
 builder.Services.AddControllers();
 
@@ -151,6 +119,7 @@ builder.Services.AddScoped<IInsightService, InsightService>();
 builder.Services.AddScoped<IWorkItemLinkService, WorkItemLinkService>();
 builder.Services.AddScoped<IAgentRunService, AgentRunService>();
 builder.Services.AddScoped<IFingerprintService, FingerprintService>();
+builder.Services.AddScoped<WorkItemProposalService>();
 
 // Configure database provider switching (SQLite default, Azure SQL optional)
 var databaseProvider = builder.Configuration["Database:Provider"] ?? "SQLite";
@@ -167,23 +136,17 @@ switch (databaseProvider.ToUpperInvariant())
                     errorNumbersToAdd: null)));
         break;
     case "SQLITE":
-    default:
         builder.Services.AddDbContext<SecurityAdvisorDbContext>(options =>
             options.UseSqlite(
                 builder.Configuration.GetConnectionString("SecurityAdvisorDb") ??
                 "Data Source=securityadvisor.db"));
         break;
+    default:
+        throw new InvalidOperationException("Database:Provider must be SQLite or SqlServer.");
 }
 
 // Register Security Advisor repository
 builder.Services.AddScoped<ISecurityAdvisorRepository, SecurityAdvisorRepository>();
-
-// Ensure database is created on startup
-using (var scope = builder.Services.BuildServiceProvider().CreateScope())
-{
-    var dbContext = scope.ServiceProvider.GetRequiredService<SecurityAdvisorDbContext>();
-    dbContext.Database.EnsureCreated();
-}
 
 // Register Azure DevOps connection factory
 builder.Services.AddSingleton<IAzureDevOpsConnectionFactory, AzureDevOpsConnectionFactory>();
@@ -261,24 +224,26 @@ builder.Services.AddScoped<ADOApi.Services.Chat.RepoChatContextBuilder>();
 
 var app = builder.Build();
 
-// Fail-fast startup check for required secrets only in Production
-if (app.Environment.IsProduction())
+// Validate deployment configuration before opening the database.
+if (!app.Environment.IsDevelopment())
 {
     var missing = new System.Collections.Generic.List<string>();
     var provider = app.Configuration["LLM:Provider"] ?? "AzureOpenAI";
 
-    if (provider == "Ollama")
+    var required = new List<string> { "AzureAd:TenantId", "AzureAd:ClientId", "AzureDevOps:OrganizationUrl" };
+    if (app.Configuration.GetValue<bool>("AzureDevOps:UseEntraAuth"))
+        required.AddRange(new[] { "AzureDevOpsEntra:TenantId", "AzureDevOpsEntra:ClientId", "AzureDevOpsEntra:ClientSecret" });
+    else
+        required.Add("AzureDevOps:PersonalAccessToken");
+    required.AddRange(provider == "Ollama" ? new[] { "Ollama:Model" } : new[] { "OpenAI:ApiKey", "OpenAI:Endpoint", "OpenAI:Deployment" });
+    foreach (var key in required)
     {
-        if (string.IsNullOrEmpty(app.Configuration["Ollama:Model"])) missing.Add("Ollama:Model");
+        var value = app.Configuration[key];
+        if (string.IsNullOrWhiteSpace(value) || value.Contains('[') || value.Contains('<') || value.Contains("your-", StringComparison.OrdinalIgnoreCase))
+            if (!missing.Contains(key)) missing.Add(key);
     }
-    else // AzureOpenAI
-    {
-        if (string.IsNullOrEmpty(app.Configuration["OpenAI:ApiKey"])) missing.Add("OpenAI:ApiKey");
-        if (string.IsNullOrEmpty(app.Configuration["OpenAI:Endpoint"])) missing.Add("OpenAI:Endpoint");
-        if (string.IsNullOrEmpty(app.Configuration["OpenAI:Deployment"])) missing.Add("OpenAI:Deployment");
-    }
-
-    if (string.IsNullOrEmpty(app.Configuration["AzureDevOps:PersonalAccessToken"])) missing.Add("AzureDevOps:PersonalAccessToken");
+    if (provider is not ("Ollama" or "AzureOpenAI"))
+        throw new InvalidOperationException("LLM:Provider must be Ollama or AzureOpenAI.");
     if (missing.Count > 0)
     {
         app.Logger.LogCritical("Missing required secrets/configuration: {Missing}", string.Join(',', missing));
@@ -286,13 +251,17 @@ if (app.Environment.IsProduction())
     }
 }
 
-if (app.Environment.IsDevelopment())
+// Initialize new databases with the final service provider, after configuration validation.
+using (var scope = app.Services.CreateScope())
 {
-    app.UseDeveloperExceptionPage();
+    scope.ServiceProvider.GetRequiredService<SecurityAdvisorDbContext>().Database.EnsureCreated();
 }
 
 // Add global exception handling
 app.UseMiddleware<GlobalExceptionHandler>();
+
+app.UseRouting();
+app.UseAuthentication();
 
 // Correlation and actor capture for audit
 app.UseMiddleware<ADOApi.Middleware.AuditCorrelationMiddleware>();
@@ -315,11 +284,11 @@ app.UseSwaggerUI(c =>
     }
 });
 
-app.UseRouting();
-app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllerRoute(
     name: "default",
     pattern: "{version:apiVersion=1.0}/api/{controller}/{action}/{id?}");
 
 app.Run();
+
+public partial class Program { }

@@ -27,12 +27,12 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: '10.0.x'
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
           cache-dependency-path: adoapi-ui/package-lock.json
 
@@ -110,7 +110,7 @@ jobs:
       - name: Run Trivy vulnerability scan
         if: ${{ env.ACT != 'true' }}
         uses: aquasecurity/trivy-action@master
-        continue-on-error: true
+
         with:
           scan-type: 'sbom'
           scan-ref: 'sbom-merged.json'

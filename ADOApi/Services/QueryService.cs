@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
@@ -95,7 +95,7 @@ namespace ADOApi.Services
                 var connection = new VssConnection(new Uri($"https://dev.azure.com/{organization}"), credentials);
                 var witClient = connection.GetClient<WorkItemTrackingHttpClient>();
 
-                string wiqlQuery = $"SELECT [System.IterationPath] FROM WorkItems WHERE [System.TeamProject] = '{project}'";
+                string wiqlQuery = $"SELECT [System.IterationPath] FROM WorkItems WHERE [System.TeamProject] = '{WiqlValue.Validate(project)}'";
 
                 Wiql query = new Wiql() { Query = wiqlQuery };
                 WorkItemQueryResult queryResult = await witClient.QueryByWiqlAsync(query, project);
@@ -132,7 +132,7 @@ namespace ADOApi.Services
 
                 Wiql wiql = new Wiql
                 {
-                    Query = $"SELECT [System.Id], [System.Title], [System.State] FROM WorkItems WHERE [System.TeamProject] = '{project}' AND [System.WorkItemType] = '{workItemType}'"
+                    Query = $"SELECT [System.Id], [System.Title], [System.State] FROM WorkItems WHERE [System.TeamProject] = '{WiqlValue.Validate(project)}' AND [System.WorkItemType] = '{WiqlValue.Validate(workItemType)}'"
                 };
 
                 WorkItemQueryResult queryResult = await witClient.QueryByWiqlAsync(wiql);
@@ -366,7 +366,7 @@ namespace ADOApi.Services
                 // WIQL query to get all work items for a project
                 var wiql = new Wiql()
                 {
-                    Query = $"Select [Id], [Title], [State], [Assigned To], [Area Path] From WorkItems Where [System.TeamProject] = '{project}'"
+                    Query = $"Select [Id], [Title], [State], [Assigned To], [Area Path] From WorkItems Where [System.TeamProject] = '{WiqlValue.Validate(project)}'"
                 };
 
                 var result = await workItemTrackingHttpClient.QueryByWiqlAsync(wiql).ConfigureAwait(false);
@@ -396,7 +396,7 @@ namespace ADOApi.Services
                 // WIQL query to get work items assigned to the specific user
                 var wiql = new Wiql()
                 {
-                    Query = $"Select [Id], [Title], [State], [Assigned To], [Area Path] From WorkItems Where [System.TeamProject] = '{project}' AND [System.AssignedTo] = '{userIdentifier}'"
+                    Query = $"Select [Id], [Title], [State], [Assigned To], [Area Path] From WorkItems Where [System.TeamProject] = '{WiqlValue.Validate(project)}' AND [System.AssignedTo] = '{WiqlValue.Validate(userIdentifier)}'"
                 };
 
                 var result = await workItemTrackingHttpClient.QueryByWiqlAsync(wiql).ConfigureAwait(false);

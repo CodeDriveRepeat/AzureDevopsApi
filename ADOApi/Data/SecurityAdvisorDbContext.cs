@@ -275,6 +275,7 @@ namespace ADOApi.Data
             modelBuilder.Entity<WorkItemProposalEntity>(entity =>
             {
                 entity.HasKey(e => e.Id);
+                entity.Ignore(e => e.Metadata);
                 entity.Property(e => e.Id).ValueGeneratedOnAdd();
                 entity.Property(e => e.RepoKey).HasMaxLength(500).IsRequired();
                 entity.Property(e => e.ChatMessageId).HasMaxLength(100).IsRequired();

@@ -1,152 +1,91 @@
 # AzureDevopsApi
 
-A .NET 8 ASP.NET Core API that provides RESTful access to Azure DevOps operations, including work item management, repository interactions, and AI-powered analysis using Microsoft Semantic Kernel with support for Azure OpenAI and local Ollama instances.
+A self-hosted .NET 10 API and React workspace for Azure DevOps work items, repository operations, and AI-assisted documentation using Azure OpenAI or local Ollama.
 
-## Overview
+[Project website](https://codedriverepeat.github.io/AzureDevopsApi/) · [API catalog](API_CATALOG.md) · [Deployment](DEPLOYMENT.md) · [Production readiness review](PRODUCTION_READINESS.md)
 
-This project exposes Azure DevOps functionality via HTTP endpoints, enabling integration with external tools or UIs. It includes AI features for natural language queries on work items, with built-in authentication, caching, and error handling. The API supports versioning and is designed for deployment in Azure environments.
+## Status
 
-## Key Features
+Preview. Automated tests cover local behavior with mocked Azure services and SQLite persistence. Validate Entra ID, Azure DevOps permissions, the selected model provider, and the target database before production deployment. PAT lifecycle operations and identity-specific recent activity return HTTP 501 because delegated identity support is not implemented.
 
-- **Work Item Management**: CRUD operations on work items, WIQL queries, relations, and templates.
-- **Repository Operations**: Browse contents, view files, manage branches, and track changes.
-- **AI Integration**: Semantic Kernel for intelligent work item analysis with runtime switching between Azure OpenAI and Ollama.
-- **Authentication & Security**: JWT Bearer authentication with role-based policies, rate limiting, and input sanitization. Azure DevOps access via Entra ID service principal.
-- **Caching & Performance**: In-memory caching for read-heavy endpoints with ETag support.
-- **Resilience**: Polly retry policies for Azure DevOps calls and optimistic concurrency for updates.
-- **Health Checks**: Admin-only endpoints for validating Azure DevOps connectivity.
+GitHub Pages hosts the public project guide. Run the API and optional authenticated React UI on a separate host; the Pages site does not run a backend or accept credentials.
 
-## Technology Stack
+## Capabilities
 
-- **Framework**: .NET 8, ASP.NET Core MVC
-- **Azure Integrations**: Azure DevOps SDK (Microsoft.TeamFoundationServer.Client), Azure OpenAI (via Semantic Kernel), Azure Key Vault, Azure Identity, Microsoft Identity Web
-- **AI**: Microsoft Semantic Kernel 1.0.0-rc4, Azure OpenAI Chat Completion, Ollama REST API
-- **Authentication**: Microsoft Identity Web 3.0.0 (JWT Bearer), MSAL for Entra service principal
-- **Other**: Polly 8.2.1 (resilience), Serilog 3.1.1 (logging), NSwag 14.0.3 (API docs), xUnit (testing)
+- Create, query, update and link Azure DevOps work items, with atomic revision checks for updates.
+- Browse repository files, commits and branches; apply file changes.
+- Generate documentation drafts and review them before applying changes to a branch.
+- Use Azure OpenAI or local Ollama for assisted analysis.
+- Authenticate callers with Entra JWTs and authorize access with `ADO.ReadOnly`, `ADO.Contributor` and `ADO.Admin` application roles.
+- Record audit events, cache read operations, and throttle requests per user and IP.
 
-## Prerequisites
+Roles are hierarchical: contributors can read and write; admins can use all three policies. The backend uses its own configured Azure DevOps service identity. API roles grant access to resources that identity can access; this is not per-user Azure DevOps authorization.
 
-- .NET 8.0 SDK
-- Azure DevOps organization with Entra ID service principal configured
-- Azure OpenAI resource with deployment configured (optional, can use Ollama)
-- Local Ollama instance (optional, for local AI processing)
-- Azure subscription (for Key Vault in production)
+## Build and test
 
-## Local Development Setup
+Requires .NET 10 SDK and Node.js 22.12 or later.
 
-1. Clone the repository:
+```bash
+git clone https://github.com/CodeDriveRepeat/AzureDevopsApi.git
+cd AzureDevopsApi
+dotnet test ADOApi.sln
+cd adoapi-ui
+npm ci
+npm run lint
+npm run build
+```
 
-   ```bash
-   git clone https://github.com/tomblanchard312/AzureDevopsApi.git
-   cd AzureDevopsApi
-   ```
-
-2. Restore dependencies:
-
-   ```bash
-   dotnet restore
-   ```
-
-3. Configure secrets (see Configuration section).
-
-4. Run the API:
-
-   ```bash
-   dotnet run --project ADOApi
-   ```
-
-   The API will start at `https://localhost:5001` (or configured port) with Swagger UI at `/swagger`.
-
-5. (Optional) Run the React UI:
-
-   ```bash
-   cd adoapi-ui
-   npm install
-   npm run dev
-   ```
-
-6. Run tests:
-   ```bash
-   dotnet test ADOApi.Tests/ADOApi.Tests.csproj
-   ```
+Tests do not require live Azure credentials. CI runs backend tests and frontend checks on `main` and pull requests. Secret scanning and vulnerability scanning are blocking workflow checks; configure branch protection to require them for merges.
 
 ## Configuration
 
-Configuration is managed via `appsettings.json`, environment variables, user-secrets (development), and Azure Key Vault (production). Secrets must not be committed.
+Backend settings come from `ADOApi/appsettings.json`, environment variables, user secrets and optionally Azure Key Vault. Replace the placeholders; never commit real credentials. Environment variables use `__` in place of `:`.
 
-### Non-Secret Configuration (appsettings.json)
+| Setting | Purpose |
+| --- | --- |
+| `AzureAd:TenantId`, `AzureAd:ClientId`, `AzureAd:Audience` | Entra tenant, API registration and expected audience |
+| `AzureDevOps:OrganizationUrl` | Organization URL such as `https://dev.azure.com/example` |
+| `AzureDevOps:UseEntraAuth` | `true` for service-principal credentials; `false` for explicit PAT mode |
+| `AzureDevOpsEntra:TenantId`, `ClientId`, `ClientSecret` | Required for Entra access to Azure DevOps |
+| `AzureDevOps:PersonalAccessToken` | Required only for explicit PAT mode |
+| `LLM:Provider` | `AzureOpenAI` or `Ollama` |
+| `OpenAI:Endpoint`, `ApiKey`, `Deployment` | Required for Azure OpenAI |
+| `Ollama:BaseUrl`, `Ollama:Model` | Ollama endpoint and model |
+| `Database:Provider` | `SQLite` or `SqlServer` |
+| `ConnectionStrings:SecurityAdvisorDb` | Database connection string; SQLite defaults to a local file |
+| `KeyVault:VaultUri` | Optional vault URI; configured vault access failures stop startup |
 
-```json
-{
-  "AzureDevOps": {
-    "OrganizationUrl": "https://dev.azure.com/your-org",
-    "UseEntraAuth": true
-  },
-  "AzureDevOpsEntra": {
-    "TenantId": "your-tenant-id",
-    "ClientId": "your-service-principal-client-id",
-    "Scopes": ["499b84ac-1321-427f-aa17-267ca6975798/.default"],
-    "AuthorityHost": "https://login.microsoftonline.com/"
-  },
-  "LLM": {
-    "Provider": "AzureOpenAI"
-  },
-  "Ollama": {
-    "Model": "qwen2.5-coder"
-  },
-  "OpenAI": {
-    "DeploymentName": "your-deployment",
-    "Endpoint": "https://your-endpoint.openai.azure.com/"
-  },
-  "KeyVault": {
-    "VaultUri": "https://your-vault.vault.azure.net/"
-  }
-}
-```
-
-### Secrets (User-Secrets for Development)
+For development, initialize user secrets and set the applicable credentials:
 
 ```bash
-cd ADOApi
-dotnet user-secrets init
-dotnet user-secrets set "AzureDevOpsEntra:ClientSecret" "your-client-secret"
-dotnet user-secrets set "OpenAI:ApiKey" "your-api-key"
+dotnet user-secrets init --project ADOApi
+dotnet user-secrets set --project ADOApi "AzureDevOpsEntra:ClientSecret" "YOUR_SECRET"
+dotnet user-secrets set --project ADOApi "OpenAI:ApiKey" "YOUR_KEY"
+dotnet run --project ADOApi
 ```
 
-### Production (Azure Key Vault)
+Use a test organization and run only on trusted development interfaces. Authentication is required in **every** environment. Non-development startup validates required settings and rejects common placeholder values. Interactive Swagger UI is at the API root (`/`), with the OpenAPI document at `/swagger/v1/swagger.json`. Routes generally use `/api/{controller}`; see controller attributes and the API catalog for specific endpoints.
 
-- Store secrets in Key Vault (e.g., `AzureDevOpsEntra--ClientSecret` for `AzureDevOpsEntra:ClientSecret`).
-- Assign managed identity to the app with Key Vault access.
-- The app uses `DefaultAzureCredential` for authentication.
+## React workspace
 
-Startup validates required secrets based on configuration (e.g., `AzureDevOpsEntra:ClientSecret` when using Entra auth, `OpenAI:ApiKey` when using Azure OpenAI).
+Copy [adoapi-ui/.env.example](adoapi-ui/.env.example) to `adoapi-ui/.env.local` and fill in the public registration IDs and API URL. Register the UI's redirect URI in Entra ID. Serve the UI and API on the same origin or configure an explicit CORS policy on your backend/proxy. A blank API URL uses the current origin (the Vite development proxy forwards `/api` to localhost:5000).
 
-## API Overview
+```bash
+cd adoapi-ui
+npm ci
+npm run dev
+```
 
-The API uses URL-segment versioning (e.g., `/api/v1.0/project/...`). Endpoints require authentication via JWT Bearer tokens with roles like `ADO.ReadOnly` or `ADO.Contributor`.
+Only public configuration belongs in `VITE_*` values; they are embedded in browser assets. Never put a PAT, client secret or model API key in the UI. Repository intelligence screens are preview integrations; verify their route and response contracts before enabling them for users.
 
-- **Work Items**: `/api/workitem` - CRUD, queries, updates with optimistic concurrency.
-- **Repositories**: `/api/repository` - File operations, branches, with base commit IDs for updates.
-- **Projects**: `/api/project` - Iterations, projects list.
-- **AI Queries**: `/api/semantickernel/query` - Batched work item analysis with sanitized inputs.
-- **Health Checks**: `/api/health/azuredevops` - Admin-only connectivity validation (ADO.Admin role required).
+## Operational boundaries
 
-Swagger documentation is available at `/swagger` for interactive testing. The optional React UI provides a web interface for basic operations.
+- Back up the database and use a persistent volume. Startup creates a new database but does not upgrade an existing schema; migrations are a production release gate.
+- Documentation applies write one file per commit. On failure the API returns 502 with the files already written; inspect the branch before retrying.
+- Structured filters reject quotes and control characters rather than accepting arbitrary WIQL syntax. Raw-query endpoints remain privileged by the API read policy.
+- AI output is untrusted. Prompt instructions and text cleanup do not guarantee resistance to prompt injection. Review generated changes and restrict the service identity's permissions.
+- Rate limits are local to one process. Use a trusted ingress for shared limits, TLS, network restrictions and request-size enforcement.
 
-## Security Features
-
-- **Secret Scanning**: GitHub Actions workflow using Gitleaks blocks pushes/PRs with detected secrets.
-- **Authentication**: JWT Bearer tokens with role-based access control.
-- **Azure DevOps Access**: Entra ID service principal with scoped permissions.
-- **Input Sanitization**: All AI inputs are sanitized to prevent injection attacks.
-- **Rate Limiting**: Configurable limits per endpoint and user role.
-
-## Troubleshooting
-
-- **Build Errors**: Ensure .NET 8 SDK is installed and packages are restored.
-- **Startup Failures**: Check for missing secrets in configuration and validate Entra service principal setup.
-- **Authentication Issues**: Verify JWT tokens include required roles and Azure DevOps permissions.
-- **AI Provider Switching**: Update `LLM:Provider` config and ensure Ollama is running locally if selected.
-- **Test Failures**: Verify external dependencies (Azure DevOps, OpenAI/Ollama) are accessible.
+See [SECURITY.md](SECURITY.md) and [PRODUCTION_READINESS.md](PRODUCTION_READINESS.md) for remaining deployment gates.
 
 [View this repository on GitDiagram](https://gitdiagram.com/CodeDriveRepeat/AzureDevopsApi)

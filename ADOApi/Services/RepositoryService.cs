@@ -64,10 +64,16 @@ namespace ADOApi.Services
                     var item = await _gitClient.GetItemAsync(
                         repositoryId: repositoryId,
                         path: path,
+                        includeContent: true,
                         project: project,
                         versionDescriptor: version != null ? new GitVersionDescriptor { Version = version } : null);
                     return item;
                 });
+            }
+            catch (Microsoft.VisualStudio.Services.Common.VssServiceException ex)
+                when (ex.Message.Contains("TF401174", StringComparison.Ordinal))
+            {
+                throw new AzureDevOpsApiException("Repository path was not found", System.Net.HttpStatusCode.NotFound);
             }
             catch (Exception ex)
             {
@@ -206,44 +212,42 @@ namespace ADOApi.Services
         {
             try
             {
-                return await _policies.ExecuteAsync(async () =>
+                var sourceRef = await GetBranchAsync(project, repositoryId, sourceBranch);
+                if (sourceRef == null)
                 {
-                    var sourceRef = await GetBranchAsync(project, repositoryId, sourceBranch);
-                    if (sourceRef == null)
-                    {
-                        throw new AzureDevOpsApiException($"Source branch {sourceBranch} not found");
-                    }
+                    throw new AzureDevOpsApiException($"Source branch {sourceBranch} not found");
+                }
 
-                    var newRef = new GitRefUpdate
-                    {
-                        Name = $"refs/heads/{newBranchName}",
-                        OldObjectId = "0000000000000000000000000000000000000000",
-                        NewObjectId = sourceRef.ObjectId
-                    };
+                var newRef = new GitRefUpdate
+                {
+                    Name = $"refs/heads/{newBranchName}",
+                    OldObjectId = "0000000000000000000000000000000000000000",
+                    NewObjectId = sourceRef.ObjectId
+                };
 
-                    var refUpdateResult = await _gitClient.UpdateRefsAsync(
-                        new List<GitRefUpdate> { newRef },
-                        project,
-                        repositoryId,
-                        repositoryId);
-                    
-                    if (refUpdateResult.FirstOrDefault()?.Success != true)
-                    {
-                        throw new AzureDevOpsApiException("Failed to create branch");
-                    }
+                var refUpdateResult = await _gitClient.UpdateRefsAsync(
+                    new List<GitRefUpdate> { newRef },
+                    project,
+                    repositoryId,
+                    repositoryId);
 
-                    // Create an empty push object since the interface requires it
-                    return new GitPush 
-                    { 
-                        RefUpdates = new List<GitRefUpdate> { newRef },
-                        Repository = new GitRepository { Id = Guid.Parse(repositoryId) }
-                    };
-                });
+                if (refUpdateResult.FirstOrDefault()?.Success != true)
+                {
+                    throw new AzureDevOpsApiException("Failed to create branch");
+                }
+
+                // Create an empty push object since the interface requires it
+                return new GitPush
+                {
+                    RefUpdates = new List<GitRefUpdate> { newRef },
+                    Repository = new GitRepository { Id = Guid.Parse(repositoryId) }
+                };
             }
+            catch (AzureDevOpsApiException) { throw; }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Failed to create branch {NewBranchName} from {SourceBranch} in repository {RepositoryId}", 
-                    newBranchName, sourceBranch, repositoryId);
+                _logger.LogError(ex, "Failed to create branch {NewBranchName} from {SourceBranch} in repository {RepositoryId}",
+                newBranchName, sourceBranch, repositoryId);
                 throw new AzureDevOpsApiException("Failed to create branch", ex);
             }
         }
@@ -252,52 +256,50 @@ namespace ADOApi.Services
         {
             try
             {
-                return await _policies.ExecuteAsync(async () =>
+                var branchRef = await GetBranchAsync(project, repositoryId, branch);
+                if (branchRef == null)
                 {
-                    var branchRef = await GetBranchAsync(project, repositoryId, branch);
-                    if (branchRef == null)
+                    throw new AzureDevOpsApiException($"Branch {branch} not found");
+                }
+
+                var change = new GitChange
+                {
+                    ChangeType = VersionControlChangeType.Add,
+                    Item = new GitItem { Path = path },
+                    NewContent = new ItemContent
                     {
-                        throw new AzureDevOpsApiException($"Branch {branch} not found");
+                        Content = content,
+                        ContentType = ItemContentType.RawText
                     }
+                };
 
-                    var change = new GitChange
+                var push = new GitPush
+                {
+                    RefUpdates = new List<GitRefUpdate>
                     {
-                        ChangeType = VersionControlChangeType.Add,
-                        Item = new GitItem { Path = path },
-                        NewContent = new ItemContent
+                        new GitRefUpdate
                         {
-                            Content = content,
-                            ContentType = ItemContentType.RawText
+                            Name = $"refs/heads/{branch}",
+                            OldObjectId = branchRef.ObjectId
                         }
-                    };
-
-                    var push = new GitPush
+                    },
+                    Commits = new List<GitCommitRef>
                     {
-                        RefUpdates = new List<GitRefUpdate>
+                        new GitCommitRef
                         {
-                            new GitRefUpdate
-                            {
-                                Name = $"refs/heads/{branch}",
-                                OldObjectId = branchRef.ObjectId
-                            }
-                        },
-                        Commits = new List<GitCommitRef>
-                        {
-                            new GitCommitRef
-                            {
-                                Comment = commitMessage,
-                                Changes = new List<GitChange> { change }
-                            }
+                            Comment = commitMessage,
+                            Changes = new List<GitChange> { change }
                         }
-                    };
+                    }
+                };
 
-                    return await _gitClient.CreatePushAsync(push, repositoryId, project);
-                });
+                return await _gitClient.CreatePushAsync(push, repositoryId, project);
             }
+            catch (AzureDevOpsApiException) { throw; }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Failed to create file {Path} in branch {Branch} of repository {RepositoryId}", 
-                    path, branch, repositoryId);
+                _logger.LogError(ex, "Failed to create file {Path} in branch {Branch} of repository {RepositoryId}",
+                path, branch, repositoryId);
                 throw new AzureDevOpsApiException("Failed to create file", ex);
             }
         }
@@ -306,61 +308,59 @@ namespace ADOApi.Services
         {
             try
             {
-                return await _policies.ExecuteAsync(async () =>
+                var branchRef = await GetBranchAsync(project, repositoryId, branch);
+                if (branchRef == null)
                 {
-                    var branchRef = await GetBranchAsync(project, repositoryId, branch);
-                    if (branchRef == null)
-                    {
-                        throw new AzureDevOpsApiException($"Branch {branch} not found");
-                    }
+                    throw new AzureDevOpsApiException($"Branch {branch} not found");
+                }
 
-                    var change = new GitChange
+                var change = new GitChange
+                {
+                    ChangeType = VersionControlChangeType.Edit,
+                    Item = new GitItem { Path = path },
+                    NewContent = new ItemContent
                     {
-                        ChangeType = VersionControlChangeType.Edit,
-                        Item = new GitItem { Path = path },
-                        NewContent = new ItemContent
+                        Content = content,
+                        ContentType = ItemContentType.RawText
+                    }
+                };
+
+                var push = new GitPush
+                {
+                    RefUpdates = new List<GitRefUpdate>
+                    {
+                        new GitRefUpdate
                         {
-                            Content = content,
-                            ContentType = ItemContentType.RawText
+                            Name = $"refs/heads/{branch}",
+                            // Use the client-provided base commit id to enforce optimistic concurrency
+                            OldObjectId = baseCommitId
                         }
-                    };
-
-                    var push = new GitPush
+                    },
+                    Commits = new List<GitCommitRef>
                     {
-                        RefUpdates = new List<GitRefUpdate>
+                        new GitCommitRef
                         {
-                            new GitRefUpdate
-                            {
-                                Name = $"refs/heads/{branch}",
-                                // Use the client-provided base commit id to enforce optimistic concurrency
-                                OldObjectId = baseCommitId
-                            }
-                        },
-                        Commits = new List<GitCommitRef>
-                        {
-                            new GitCommitRef
-                            {
-                                Comment = commitMessage,
-                                Changes = new List<GitChange> { change }
-                            }
+                            Comment = commitMessage,
+                            Changes = new List<GitChange> { change }
                         }
-                    };
+                    }
+                };
 
-                    try
-                    {
-                        return await _gitClient.CreatePushAsync(push, repositoryId, project);
-                    }
-                    catch (Microsoft.VisualStudio.Services.Common.VssServiceException ex)
-                    {
-                        // Map precondition/conflict errors to a 409 for the API
-                        throw new AzureDevOpsApiException("Conflict updating file - base commit does not match", System.Net.HttpStatusCode.Conflict, ex.Message);
-                    }
-                });
+                try
+                {
+                    return await _gitClient.CreatePushAsync(push, repositoryId, project);
+                }
+                catch (Microsoft.VisualStudio.Services.Common.VssServiceException ex)
+                {
+                    // Map precondition/conflict errors to a 409 for the API
+                    throw new AzureDevOpsApiException("Conflict updating file - base commit does not match", System.Net.HttpStatusCode.Conflict, ex.Message);
+                }
             }
+            catch (AzureDevOpsApiException) { throw; }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Failed to update file {Path} in branch {Branch} of repository {RepositoryId}", 
-                    path, branch, repositoryId);
+                _logger.LogError(ex, "Failed to update file {Path} in branch {Branch} of repository {RepositoryId}",
+                path, branch, repositoryId);
                 throw new AzureDevOpsApiException("Failed to update file", ex);
             }
         }
@@ -369,55 +369,53 @@ namespace ADOApi.Services
         {
             try
             {
-                await _policies.ExecuteAsync(async () =>
+                var branchRef = await GetBranchAsync(project, repositoryId, branch);
+                if (branchRef == null)
                 {
-                    var branchRef = await GetBranchAsync(project, repositoryId, branch);
-                    if (branchRef == null)
-                    {
-                        throw new AzureDevOpsApiException($"Branch {branch} not found");
-                    }
+                    throw new AzureDevOpsApiException($"Branch {branch} not found");
+                }
 
-                    var change = new GitChange
-                    {
-                        ChangeType = VersionControlChangeType.Delete,
-                        Item = new GitItem { Path = path }
-                    };
+                var change = new GitChange
+                {
+                    ChangeType = VersionControlChangeType.Delete,
+                    Item = new GitItem { Path = path }
+                };
 
-                    var push = new GitPush
+                var push = new GitPush
+                {
+                    RefUpdates = new List<GitRefUpdate>
                     {
-                        RefUpdates = new List<GitRefUpdate>
+                        new GitRefUpdate
                         {
-                            new GitRefUpdate
-                            {
-                                Name = $"refs/heads/{branch}",
-                                // Use the client-provided base commit id to enforce optimistic concurrency
-                                OldObjectId = baseCommitId
-                            }
-                        },
-                        Commits = new List<GitCommitRef>
-                        {
-                            new GitCommitRef
-                            {
-                                Comment = commitMessage,
-                                Changes = new List<GitChange> { change }
-                            }
+                            Name = $"refs/heads/{branch}",
+                            // Use the client-provided base commit id to enforce optimistic concurrency
+                            OldObjectId = baseCommitId
                         }
-                    };
+                    },
+                    Commits = new List<GitCommitRef>
+                    {
+                        new GitCommitRef
+                        {
+                            Comment = commitMessage,
+                            Changes = new List<GitChange> { change }
+                        }
+                    }
+                };
 
-                    try
-                    {
-                        await _gitClient.CreatePushAsync(push, repositoryId, project);
-                    }
-                    catch (Microsoft.VisualStudio.Services.Common.VssServiceException ex)
-                    {
-                        throw new AzureDevOpsApiException("Conflict deleting file - base commit does not match", System.Net.HttpStatusCode.Conflict, ex.Message);
-                    }
-                });
+                try
+                {
+                    await _gitClient.CreatePushAsync(push, repositoryId, project);
+                }
+                catch (Microsoft.VisualStudio.Services.Common.VssServiceException ex)
+                {
+                    throw new AzureDevOpsApiException("Conflict deleting file - base commit does not match", System.Net.HttpStatusCode.Conflict, ex.Message);
+                }
             }
+            catch (AzureDevOpsApiException) { throw; }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Failed to delete file {Path} in branch {Branch} of repository {RepositoryId}", 
-                    path, branch, repositoryId);
+                _logger.LogError(ex, "Failed to delete file {Path} in branch {Branch} of repository {RepositoryId}",
+                path, branch, repositoryId);
                 throw new AzureDevOpsApiException("Failed to delete file", ex);
             }
         }
@@ -446,7 +444,7 @@ namespace ADOApi.Services
                     {
                         var itemPath = item.Path;
                         var parentPath = System.IO.Path.GetDirectoryName(itemPath)?.Replace("\\", "/") ?? "/";
-                        
+
                         if (!pathMap.TryGetValue(parentPath, out var parent))
                         {
                             parent = new RepositoryStructure
@@ -477,4 +475,4 @@ namespace ADOApi.Services
             }
         }
     }
-} 
+}

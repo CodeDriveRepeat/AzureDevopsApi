@@ -34,6 +34,8 @@ const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
         const msalInstance = new PublicClientApplication(msalConfig);
 
+        await msalInstance.initialize();
+
         // Handle redirect promise for redirect flows
         await msalInstance.handleRedirectPromise();
 
@@ -57,7 +59,9 @@ const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         setIsInitialized(true);
       } catch (error) {
         console.error('MSAL initialization failed:', error);
-        setIsInitialized(true); // Still set to true to avoid infinite loading
+        setNeedsConfiguration(true);
+        setIsAuthResolved(true);
+        setIsInitialized(true);
       }
     };
 
@@ -66,7 +70,7 @@ const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
 
   // Attempt automatic authentication once MSAL is initialized
   useEffect(() => {
-    if (!isInitialized || !msalInstance || isAuthenticating) return;
+    if (!isInitialized || !msalInstance || isAuthenticating || isAuthResolved) return;
 
     const authenticateUser = async () => {
       setIsAuthenticating(true);
@@ -100,10 +104,10 @@ const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     };
 
     authenticateUser();
-  }, [isInitialized, msalInstance, isAuthenticating]);
+  }, [isInitialized, msalInstance, isAuthenticating, isAuthResolved]);
 
   // Show loading while authentication is not resolved, or configuration message if needed
-  if (!isAuthResolved) {
+  if (needsConfiguration || !isAuthResolved) {
     if (needsConfiguration) {
       return (
         <Box
@@ -141,7 +145,7 @@ const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
             </Typography>
           </Box>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 2 }}>
-            The application will continue to work for demonstration purposes, but authentication features will be limited.
+            Configure authentication and restart the UI to continue.
           </Typography>
         </Box>
       );

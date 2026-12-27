@@ -47,6 +47,16 @@ namespace ADOApi.Exceptions
                         RequestId = context.TraceIdentifier
                     };
                     break;
+                case AzureDevOpsApiException apiEx:
+                    context.Response.StatusCode = (int)apiEx.StatusCode;
+                    response = new ErrorResponse
+                    {
+                        StatusCode = (int)apiEx.StatusCode,
+                        Message = (int)apiEx.StatusCode < 500 ? apiEx.Message : "Azure DevOps request failed",
+                        ErrorCode = "AZURE_DEVOPS_ERROR",
+                        RequestId = context.TraceIdentifier
+                    };
+                    break;
                 case ArgumentException argEx:
                     context.Response.StatusCode = (int)HttpStatusCode.BadRequest;
                     response = new ErrorResponse

@@ -1,6 +1,8 @@
+> For current setup, authentication and runtime requirements, use the [repository README](../README.md) and [deployment guide](../DEPLOYMENT.md).
+
 # Azure DevOps API
 
-A .NET 8 API for interacting with Azure DevOps services using Entra ID authentication and AI integration.
+A .NET 10 API for interacting with Azure DevOps services using Entra ID authentication and AI integration.
 
 ## Configuration
 

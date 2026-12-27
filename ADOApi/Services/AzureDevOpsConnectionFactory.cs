@@ -15,7 +15,7 @@ namespace ADOApi.Services
     {
         private readonly IConfiguration _configuration;
         private readonly ILogger<AzureDevOpsConnectionFactory> _logger;
-        private readonly IConfidentialClientApplication _msalClient;
+        private readonly IConfidentialClientApplication? _msalClient;
         private string? _cachedToken;
         private DateTimeOffset _tokenExpiry = DateTimeOffset.MinValue;
 
@@ -52,7 +52,13 @@ namespace ADOApi.Services
 
             var useEntraAuth = _configuration.GetValue<bool>("AzureDevOps:UseEntraAuth");
 
-            if (useEntraAuth && _msalClient != null)
+            if (useEntraAuth)
+            {
+                if (_msalClient == null)
+                    throw new InvalidOperationException("AzureDevOpsEntra credentials are required when UseEntraAuth is true.");
+            }
+
+            if (useEntraAuth)
             {
                 var token = await GetEntraTokenAsync(ct);
                 var credentials = new VssOAuthAccessTokenCredential(token);
@@ -64,9 +70,7 @@ namespace ADOApi.Services
                 var pat = _configuration["AzureDevOps:PersonalAccessToken"];
                 if (string.IsNullOrEmpty(pat) || pat.Contains("["))
                 {
-                    // For development, use a dummy PAT if not configured
-                    pat = "dummy-pat-for-development";
-                    _logger.LogWarning("Using dummy PAT for development. Configure AzureDevOps:PersonalAccessToken for production use.");
+                    throw new InvalidOperationException("AzureDevOps:PersonalAccessToken is required when UseEntraAuth is false.");
                 }
                 var credentials = new VssBasicCredential(string.Empty, pat);
                 return new VssConnection(new Uri(organizationUrl), credentials);

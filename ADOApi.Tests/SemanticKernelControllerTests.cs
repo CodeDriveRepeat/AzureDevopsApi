@@ -69,7 +69,7 @@ public class SemanticKernelControllerTests
         }
         public Task DeleteWorkItemAsync(int id) => Task.CompletedTask;
         public Task<List<WorkItemType>> GetWorkItemTypesAsync(string project) => Task.FromResult(new List<WorkItemType>());
-        public Task<List<Microsoft.TeamFoundation.SourceControl.WebApi.GitRepository>> GetIterationsAsync(string project) => Task.FromResult(new List<Microsoft.TeamFoundation.SourceControl.WebApi.GitRepository>());
+        public Task<List<string>> GetIterationsAsync(string project) => Task.FromResult(new List<string>());
         public Task<bool> AddWorkItemRelationAsync(int workItemId, ADOApi.Models.WorkItemRelationRequest relation) => Task.FromResult(true);
         public Task<bool> RemoveWorkItemRelationAsync(int workItemId, int targetWorkItemId, string relationType) => Task.FromResult(true);
         public Task<List<ADOApi.Models.WorkItemRelationResponse>> GetWorkItemRelationsAsync(int workItemId) => Task.FromResult(new List<ADOApi.Models.WorkItemRelationResponse>());

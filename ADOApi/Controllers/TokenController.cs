@@ -1,4 +1,4 @@
-﻿using ADOApi.Models;
+using ADOApi.Models;
 using ADOApi.Services;
 using ADOApi.Interfaces;
 
@@ -117,7 +117,7 @@ namespace ADOApi.Controllers
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error creating personal access token");
-                return StatusCode(500, $"Error: {ex.Message}");
+                throw;
             }
         }
 
@@ -133,9 +133,9 @@ namespace ADOApi.Controllers
             {
                 return BadRequest(ex.Message);
             }
-            catch (Exception ex)
+            catch (Exception)
             {
-                return StatusCode(500, $"Error: {ex.Message}");
+                throw;
             }
         }
 

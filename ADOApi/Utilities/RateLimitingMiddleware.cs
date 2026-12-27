@@ -1,5 +1,5 @@
 using System;
-using System.Collections.Concurrent;
+using Microsoft.Extensions.Caching.Memory;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
@@ -14,7 +14,7 @@ namespace ADOApi.Utilities
         private readonly ILogger<RateLimitingMiddleware> _logger;
         private readonly IConfiguration _configuration;
 
-        private readonly ConcurrentDictionary<string, RateLimitInfo> _store = new();
+        private readonly MemoryCache _store = new(new MemoryCacheOptions { SizeLimit = 10000 });
 
         private readonly int _defaultMaxRequests;
         private readonly int _defaultWindowSeconds;
@@ -47,6 +47,8 @@ namespace ADOApi.Utilities
         public async Task InvokeAsync(HttpContext context)
         {
             var now = DateTime.UtcNow;
+            var bodyLimit = context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
+            if (bodyLimit is { IsReadOnly: false }) bodyLimit.MaxRequestBodySize = _maxRequestBodySize;
 
             // Quick checks: body size
             if (context.Request.ContentLength.HasValue && context.Request.ContentLength.Value > _maxRequestBodySize)
@@ -70,7 +72,7 @@ namespace ADOApi.Utilities
             var userId = context.User?.FindFirst(ClaimTypes.NameIdentifier)?.Value ?? context.User?.Identity?.Name;
 
             // Determine which policy to apply
-            bool isAi = context.Request.Path.HasValue && context.Request.Path.Value!.Contains("/SemanticKernel", StringComparison.OrdinalIgnoreCase);
+            bool isAi = context.Request.Path.HasValue && context.Request.Path.Value!.Contains("/SemanticKernel", StringComparison.OrdinalIgnoreCase) == true || context.Request.Path.StartsWithSegments("/api/chat") || context.Request.Path.StartsWithSegments("/api/docs/preview") || context.Request.Path.StartsWithSegments("/api/security-advisor/analyze");
             bool isAdmin = context.User?.IsInRole("ADO.Admin") == true || context.Request.Path.Value?.Contains("/templates", StringComparison.OrdinalIgnoreCase) == true && context.Request.Method == "DELETE";
 
             int userLimit = isAi ? _aiMaxRequests : (isAdmin ? _adminMaxRequests : _defaultMaxRequests);
@@ -79,6 +81,8 @@ namespace ADOApi.Utilities
             int ipLimit = isAi ? Math.Max(5, _aiMaxRequests) : (isAdmin ? Math.Max(10, _adminMaxRequests) : _defaultMaxRequests);
             int ipWindow = userWindow;
 
+            var policyKey = isAi ? "ai" : (isAdmin ? "admin" : "default");
+
             // Check user partition
             bool shouldDeny = false;
             int denyLimit = 0;
@@ -86,8 +90,8 @@ namespace ADOApi.Utilities
 
             if (!string.IsNullOrEmpty(userId))
             {
-                var userKey = $"user:{userId}:{userWindow}";
-                var info = _store.GetOrAdd(userKey, _ => new RateLimitInfo { LastReset = now, RequestCount = 0, Limit = userLimit, WindowSeconds = userWindow });
+                var userKey = $"user:{userId}:{policyKey}";
+                var info = GetPartition(userKey, now, userLimit, userWindow);
                 lock (info)
                 {
                     if (now - info.LastReset > TimeSpan.FromSeconds(info.WindowSeconds))
@@ -126,8 +130,8 @@ namespace ADOApi.Utilities
             }
 
             // Check IP partition
-            var ipKey = $"ip:{ip}:{ipWindow}";
-            var ipInfo = _store.GetOrAdd(ipKey, _ => new RateLimitInfo { LastReset = now, RequestCount = 0, Limit = ipLimit, WindowSeconds = ipWindow });
+            var ipKey = $"ip:{ip}:{policyKey}";
+            var ipInfo = GetPartition(ipKey, now, ipLimit, ipWindow);
             bool ipShouldDeny = false;
             int ipDenyLimit = 0;
             DateTime ipDenyReset = DateTime.MinValue;
@@ -172,6 +176,18 @@ namespace ADOApi.Utilities
             }
 
             await _next(context);
+        }
+
+        private RateLimitInfo GetPartition(string key, DateTime now, int limit, int window)
+        {
+            lock (_store)
+            {
+                return _store.GetOrCreate(key, entry =>
+                {
+                    entry.SetSize(1).SetAbsoluteExpiration(TimeSpan.FromSeconds(window));
+                    return new RateLimitInfo { LastReset = now, Limit = limit, WindowSeconds = window };
+                })!;
+            }
         }
 
         private static Task DenyAsync(HttpContext context, int limit, int used, DateTime resetAt)

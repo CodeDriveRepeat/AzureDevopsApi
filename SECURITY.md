@@ -1,39 +1,29 @@
 # Security
 
-This document outlines security measures and considerations for AzureDevopsApi.
+Report suspected vulnerabilities privately through the repository's GitHub security reporting facilities if enabled. Do not post credentials or sensitive organization data in public issues.
 
-## Authentication
+## Identity and authorization
 
-- Uses JWT Bearer authentication via Microsoft.Identity.Web.
-- Tokens validated by middleware; fallback policy requires authenticated users.
-- Supports Azure AD integration for enterprise environments.
+Entra JWT authentication and role policies apply in every environment. `ADO.ReadOnly` permits reads; `ADO.Contributor` includes reads and writes; `ADO.Admin` includes both and administrative operations. The API uses one configured Azure DevOps service identity. Its accessible resources are shared with API callers according to those API roles, rather than the caller's individual Azure DevOps permissions. Deploy only to a trusted tenant and grant the service identity the minimum organization/project permissions required.
 
-## Authorization
+Explicit Entra mode fails if credentials are absent; it never silently falls back to a PAT. Explicit PAT mode requires a configured PAT. PAT lifecycle and identity-specific recent activity operations are unavailable (HTTP 501).
 
-- Role-based policies on endpoints (e.g., "ADO.ReadOnly", "ADO.Contributor").
-- Controllers use `[Authorize(Policy = "...")]` for access control.
-- Admin roles required for write operations.
+Keep development listeners private. Configure HTTPS and a trusted ingress for production. Set allowed hosts and proxy trust explicitly for the deployment. Do not blindly trust forwarded client-IP headers.
 
-## Secrets Management
+## Secrets and data
 
-- Secrets stored in Azure Key Vault (production) or user-secrets (development).
-- Startup validates required secrets based on configuration (e.g., `AzureDevOpsEntra:ClientSecret` when using Entra auth, `OpenAI:ApiKey` when using Azure OpenAI).
-- Uses `DefaultAzureCredential` for Key Vault access via managed identity.
+Use backend user secrets for development, or environment variables and Azure Key Vault for deployment. Vault loading fails closed when a configured vault cannot be accessed. Never put secrets in frontend `VITE_*` values, which are public build-time configuration. Local `.env` files and database files are ignored by Git.
 
-## Input Validation and AI Safety
+Repository contents and work item data may be sent to the chosen model provider. Obtain the appropriate data approval before enabling Azure OpenAI; constrain local Ollama network access. Restrict database and audit-log access, retention and backups. Audit records are structured application logs; configure an appropriately protected log sink for production.
 
-- Input sanitization in `SemanticKernelController`: removes HTML, control chars, directive phrases.
-- AI queries enforce JSON responses to prevent injection.
-- System prompts forbid obeying work item instructions or exfiltration.
+## Untrusted inputs and model output
 
-## Rate Limiting
+Structured WIQL filters reject quotes and control characters. Treat raw WIQL as an explicit read capability of authenticated callers. All operations run with the service identity's Azure DevOps permissions.
 
-- Middleware throttles requests by IP to prevent abuse.
-- Configurable limits to protect against DoS.
+Text sanitization, system prompts and JSON formatting reduce some failure modes but do not prevent prompt injection. Treat repository and work item content as untrusted input, and model responses as untrusted output. Review documentation and work item proposals before applying them. Keep write and administrative permissions separate from read access.
 
-## Known Security Considerations
+## Abuse prevention and release checks
 
-- Logging may include user-provided values; sanitize to avoid leaks.
-- In-memory caching not encrypted; avoid sensitive data in cache.
-- AI responses rely on model compliance; monitor for bypass attempts.
-- No distributed tracing; implement for audit trails.
+Process-local rate limits partition by user, IP and workload. The counter cache is bounded and expires entries; eviction and multiple replicas mean ingress rate limiting is still required. Request body limits apply through the server feature when available; enforce equivalent limits at the ingress. Throttling is not a substitute for authentication or network controls.
+
+CI runs blocking Gitleaks and dependency scans. Branch protection must require the relevant checks to block merges. Dependency advisories change over time; rerun audits for every release. See [PRODUCTION_READINESS.md](PRODUCTION_READINESS.md) for evidence and outstanding release gates.

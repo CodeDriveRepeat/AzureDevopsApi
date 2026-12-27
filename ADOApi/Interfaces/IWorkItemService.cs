@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using Microsoft.TeamFoundation.WorkItemTracking.WebApi.Models;
 using Microsoft.VisualStudio.Services.WebApi.Patch.Json;
@@ -19,7 +19,7 @@ namespace ADOApi.Interfaces
         Task<WorkItemQueryResult> QueryByWiqlAsync(Wiql query, string project);
         Task DeleteWorkItemAsync(int id);
         Task<List<WorkItemType>> GetWorkItemTypesAsync(string project);
-        Task<List<GitRepository>> GetIterationsAsync(string project);
+        Task<List<string>> GetIterationsAsync(string project);
 
         // Work Item Relations
         Task<bool> AddWorkItemRelationAsync(int workItemId, WorkItemRelationRequest relation);

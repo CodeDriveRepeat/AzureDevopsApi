@@ -53,7 +53,7 @@ function generateCorrelationId(): string {
 
 // Create axios instance with base configuration
 const apiClient: AxiosInstance = axios.create({
-  baseURL: import.meta.env.DEV ? '' : (import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000'),
+  baseURL: import.meta.env.VITE_API_BASE_URL || '',
   timeout: 30000,
   headers: {
     'Content-Type': 'application/json',
@@ -121,8 +121,7 @@ apiClient.interceptors.request.use(
       }
     } catch (error) {
       console.error('Failed to acquire token for request:', error);
-      // Don't fail the request here, let it proceed without auth
-      // The response interceptor will handle auth errors
+      return Promise.reject(error);
     }
 
     return config;

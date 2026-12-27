@@ -1,3 +1,5 @@
+> Historical review. See [PRODUCTION_READINESS.md](PRODUCTION_READINESS.md) for the current review, fixes and remaining release gates.
+
 # Code Review: AzureDevopsApi
 
 **Date:** 2026-02-08

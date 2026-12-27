@@ -14,14 +14,7 @@ namespace ADOApi.Services
 
         public async Task<string> GetChatResponseAsync(string systemMessage, string userMessage)
         {
-            try
-            {
-                return await _llmClient.GenerateAsync(systemMessage, userMessage);
-            }
-            catch (Exception ex)
-            {
-                return $"AI service error: {ex.Message}";
-            }
+            return await _llmClient.GenerateAsync(systemMessage, userMessage);
         }
     }
 }

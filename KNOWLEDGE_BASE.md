@@ -2,7 +2,7 @@
 
 ## What This App Is
 
-AzureDevopsApi is a .NET 8 backend (`ADOApi`) plus a React/Vite frontend (`adoapi-ui`) for Azure DevOps workflows, documentation automation, and AI-assisted repository/security operations.
+AzureDevopsApi is a .NET 10 backend (`ADOApi`) plus a React/Vite frontend (`adoapi-ui`) for Azure DevOps workflows, documentation automation, and AI-assisted repository/security operations.
 
 Primary capabilities in the current codebase:
 
@@ -25,7 +25,7 @@ Primary capabilities in the current codebase:
 ### Runtime and Composition
 
 - Entry point: `ADOApi/Program.cs`.
-- Framework: ASP.NET Core on `.NET 8`.
+- Framework: ASP.NET Core on `.NET 10`.
 - API versioning configured with URL segment versioning.
 - Key middleware:
   - `GlobalExceptionHandler`

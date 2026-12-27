@@ -13,27 +13,33 @@ using ADOApi.Models;
 using Microsoft.TeamFoundation.SourceControl.WebApi;
 using System.Collections.Generic;
 
-public class IntegrationTests : IClassFixture<WebApplicationFactory<ADOApi.Program>>
+public class IntegrationTests : IClassFixture<WebApplicationFactory<Program>>
 {
-    private readonly WebApplicationFactory<ADOApi.Program> _factory;
+    private readonly WebApplicationFactory<Program> _factory;
 
-    public IntegrationTests(WebApplicationFactory<ADOApi.Program> factory)
+    public IntegrationTests(WebApplicationFactory<Program> factory)
     {
         _factory = factory.WithWebHostBuilder(builder =>
         {
+            builder.UseEnvironment("Development");
             // Configure low rate limits for tests
             builder.ConfigureAppConfiguration((ctx, cfg) =>
             {
                 var settings = new System.Collections.Generic.Dictionary<string, string>
                 {
                     { "RateLimiting:DefaultMaxRequests", "2" },
-                    { "RateLimiting:DefaultWindowSeconds", "60" }
+                    { "RateLimiting:DefaultWindowSeconds", "60" },
+                    { "ConnectionStrings:SecurityAdvisorDb", "Data Source=:memory:" }
                 };
                 cfg.AddInMemoryCollection(settings);
             });
 
             builder.ConfigureServices(services =>
             {
+                var ado = new Mock<IAzureDevOpsService>();
+                ado.Setup(x => x.GetProjectsAsync()).ReturnsAsync(new List<string> { "testProject" });
+                services.AddScoped(_ => ado.Object);
+                services.AddScoped(_ => new Mock<IRepositoryService>().Object);
                 services.AddAuthentication(options =>
                 {
                     options.DefaultAuthenticateScheme = "Test";
@@ -68,6 +74,7 @@ public class IntegrationTests : IClassFixture<WebApplicationFactory<ADOApi.Progr
     {
         var client = _factory.CreateClient();
         client.DefaultRequestHeaders.Add("Test-User", "ratelimit-user");
+        client.DefaultRequestHeaders.Add("Test-Roles", "ADO.ReadOnly");
 
         // Send requests exceeding the configured limit (2)
         var r1 = await client.GetAsync("/api/project/projects");
@@ -232,5 +239,45 @@ public class IntegrationTests : IClassFixture<WebApplicationFactory<ADOApi.Progr
 
         var content = await response.Content.ReadAsStringAsync();
         Assert.Contains("not allowed", content);
+    }
+
+    [Fact]
+    public async Task DocsApply_UpstreamFailure_IsNotReportedAsSuccess()
+    {
+        var repo = new Mock<IRepositoryService>();
+        repo.Setup(x => x.CreateFileAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+            .ThrowsAsync(new System.Net.Http.HttpRequestException("remote unavailable"));
+        var client = _factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+            services.AddScoped(_ => repo.Object))).CreateClient();
+        client.DefaultRequestHeaders.Add("Test-User", "writer");
+        client.DefaultRequestHeaders.Add("Test-Roles", "ADO.Contributor");
+        var response = await client.PostAsJsonAsync("/api/docs/apply", new DocsApplyRequest
+        {
+            Project = "project", RepositoryId = "repo",
+            FilesToApply = new() { new() { FileName = "README.md", Content = "Draft" } }
+        });
+        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+        Assert.DoesNotContain("remote unavailable", await response.Content.ReadAsStringAsync());
+    }
+
+    [Theory]
+    [InlineData("/api/project/projects")]
+    [InlineData("/api/health/azuredevops")]
+    public async Task ProtectedRoutes_DoNotAllowAnonymousDevelopmentRequests(string path)
+    {
+        var response = await _factory.CreateClient().GetAsync(path);
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("ADO.Contributor")]
+    [InlineData("ADO.Admin")]
+    public async Task HigherRoles_IncludeReadAccess(string role)
+    {
+        var client = _factory.CreateClient();
+        client.DefaultRequestHeaders.Add("Test-User", "higher-role");
+        client.DefaultRequestHeaders.Add("Test-Roles", role);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/project/projects")).StatusCode);
     }
 }

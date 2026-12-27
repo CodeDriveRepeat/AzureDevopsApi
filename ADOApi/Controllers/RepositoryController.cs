@@ -56,7 +56,7 @@ namespace ADOApi.Controllers
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error getting repositories for project {Project}", SanitizeForLog(project));
-                return StatusCode(500, $"Error: {ex.Message}");
+                throw;
             }
         }
 
@@ -71,7 +71,7 @@ namespace ADOApi.Controllers
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error getting file content for {Path} in repository {RepositoryId}", SanitizeForLog(path), SanitizeForLog(repositoryId));
-                return StatusCode(500, $"Error: {ex.Message}");
+                throw;
             }
         }
 
@@ -86,7 +86,7 @@ namespace ADOApi.Controllers
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error getting directory contents for {Path} in repository {RepositoryId}", SanitizeForLog(path), SanitizeForLog(repositoryId));
-                return StatusCode(500, $"Error: {ex.Message}");
+                throw;
             }
         }
 
@@ -101,7 +101,7 @@ namespace ADOApi.Controllers
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error getting commit {CommitId} in repository {RepositoryId}", SanitizeForLog(commitId), SanitizeForLog(repositoryId));
-                return StatusCode(500, $"Error: {ex.Message}");
+                throw;
             }
         }
 
@@ -116,7 +116,7 @@ namespace ADOApi.Controllers
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error getting commits for branch {Branch} in repository {RepositoryId}", SanitizeForLog(branch), SanitizeForLog(repositoryId));
-                return StatusCode(500, $"Error: {ex.Message}");
+                throw;
             }
         }
 
@@ -131,7 +131,7 @@ namespace ADOApi.Controllers
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error getting branch {BranchName} in repository {RepositoryId}", SanitizeForLog(branchName), SanitizeForLog(repositoryId));
-                return StatusCode(500, $"Error: {ex.Message}");
+                throw;
             }
         }
 
@@ -159,7 +159,7 @@ namespace ADOApi.Controllers
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error getting branches for repository {RepositoryId}", SanitizeForLog(repositoryId));
-                return StatusCode(500, $"Error: {ex.Message}");
+                throw;
             }
         }
 
@@ -196,7 +196,7 @@ namespace ADOApi.Controllers
                 await _auditLogger.AuditAsync(evt);
                 _logger.LogError(ex, "Error creating branch {NewBranchName} from {SourceBranch} in repository {RepositoryId}", 
                     SanitizeForLog(request.NewBranchName), SanitizeForLog(request.SourceBranch), SanitizeForLog(repositoryId));
-                return StatusCode(500, $"Error: {ex.Message}");
+                throw;
             }
         }
 
@@ -232,7 +232,7 @@ namespace ADOApi.Controllers
                 await _auditLogger.AuditAsync(evt);
                 _logger.LogError(ex, "Error creating file {Path} in branch {Branch} of repository {RepositoryId}", 
                     SanitizeForLog(request.Path), SanitizeForLog(request.Branch), SanitizeForLog(repositoryId));
-                return StatusCode(500, $"Error: {ex.Message}");
+                throw;
             }
         }
 
@@ -284,7 +284,7 @@ namespace ADOApi.Controllers
                 await _auditLogger.AuditAsync(evt);
                 _logger.LogError(ex, "Error updating file {Path} in branch {Branch} of repository {RepositoryId}", 
                     SanitizeForLog(request.Path), SanitizeForLog(request.Branch), SanitizeForLog(repositoryId));
-                return StatusCode(500, $"Error: {ex.Message}");
+                throw;
             }
         }
 
@@ -335,7 +335,7 @@ namespace ADOApi.Controllers
                 evt.ErrorMessage = ex.Message;
                 await _auditLogger.AuditAsync(evt);
                 _logger.LogError(ex, "Error deleting file in repository {RepositoryId}", SanitizeForLog(repositoryId));
-                return StatusCode(500, $"Error: {ex.Message}");
+                throw;
             }
         }
 
@@ -350,7 +350,7 @@ namespace ADOApi.Controllers
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error getting repository structure for repository {RepositoryId}", SanitizeForLog(repositoryId));
-                return StatusCode(500, $"Error: {ex.Message}");
+                throw;
             }
         }
     }

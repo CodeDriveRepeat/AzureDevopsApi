@@ -1,6 +1,6 @@
 # Architecture
 
-This document describes the implemented architecture of AzureDevopsApi, a .NET 8 ASP.NET Core API for Azure DevOps operations and AI integration.
+This document describes the implemented architecture of AzureDevopsApi, a .NET 10 ASP.NET Core API for Azure DevOps operations and AI integration.
 
 ## Architectural Overview
 
@@ -68,7 +68,7 @@ C4Container
   title Container diagram for AzureDevopsApi
 
   Person(user, "User", "Developer or tool user")
-  Container(api, "ADOApi", ".NET 8 API", "Provides REST endpoints for Azure DevOps and AI")
+  Container(api, "ADOApi", ".NET 10 API", "Provides REST endpoints for Azure DevOps and AI")
   Container(ui, "adoapi-ui", "React", "Optional web UI")
   Container(azdo, "Azure DevOps", "External", "Work items, repos")
   Container(openai, "Azure OpenAI", "External", "AI chat completions")
@@ -112,7 +112,7 @@ C4Container
 
   Person(user, "User", "Developer or tool user")
   Container(ui, "React UI", "React", "Web UI for interacting with API")
-  Container(api, "AzureDevopsApi", ".NET 8", "ASP.NET Core API for Azure DevOps and AI")
+  Container(api, "AzureDevopsApi", ".NET 10", "ASP.NET Core API for Azure DevOps and AI")
   Container(azdo, "Azure DevOps", "External", "Work items, repositories")
   Container(ai, "Azure OpenAI / Ollama", "External", "AI service for chat completions")
   Container(kv, "Azure Key Vault", "External", "Secrets storage")

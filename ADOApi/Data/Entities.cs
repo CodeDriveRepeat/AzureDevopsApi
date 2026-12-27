@@ -96,7 +96,12 @@ namespace ADOApi.Data
         [MaxLength(500)]
         public string Fingerprint { get; set; } = string.Empty;
 
-        public Dictionary<string, object> Metadata { get; set; } = new();
+        [NotMapped]
+        public Dictionary<string, object> Metadata
+        {
+            get => System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, object>>(MetadataJson) ?? new();
+            set => MetadataJson = System.Text.Json.JsonSerializer.Serialize(value);
+        }
 
         // JSON storage for complex metadata
         [Column(TypeName = "TEXT")]
@@ -146,7 +151,12 @@ namespace ADOApi.Data
         [Required]
         public bool IsActive { get; set; } = false;
 
-        public Dictionary<string, object> Metadata { get; set; } = new();
+        [NotMapped]
+        public Dictionary<string, object> Metadata
+        {
+            get => System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, object>>(MetadataJson) ?? new();
+            set => MetadataJson = System.Text.Json.JsonSerializer.Serialize(value);
+        }
 
         // JSON storage for complex metadata
         [Column(TypeName = "TEXT")]
@@ -230,7 +240,12 @@ namespace ADOApi.Data
         [Required]
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
-        public Dictionary<string, object> Metadata { get; set; } = new();
+        [NotMapped]
+        public Dictionary<string, object> Metadata
+        {
+            get => System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, object>>(MetadataJson) ?? new();
+            set => MetadataJson = System.Text.Json.JsonSerializer.Serialize(value);
+        }
 
         // JSON storage for complex metadata
         [Column(TypeName = "TEXT")]

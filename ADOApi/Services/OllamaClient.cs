@@ -17,7 +17,10 @@ namespace ADOApi.Services
         public OllamaClient(IHttpClientFactory httpClientFactory, IConfiguration configuration)
         {
             _httpClient = httpClientFactory.CreateClient("Ollama");
-            _httpClient.BaseAddress = new Uri("http://localhost:11434");
+            var baseUrl = new Uri(configuration["Ollama:BaseUrl"] ?? "http://localhost:11434");
+            if (baseUrl.Scheme is not ("http" or "https"))
+                throw new ArgumentException("Ollama:BaseUrl must use HTTP or HTTPS.");
+            _httpClient.BaseAddress = baseUrl;
             _httpClient.Timeout = TimeSpan.FromSeconds(30);
 
             _model = configuration["Ollama:Model"] ?? "qwen2.5-coder";
@@ -36,13 +39,14 @@ namespace ADOApi.Services
 
             try
             {
-                var jsonContent = JsonContent.Create(request);
-                var response = await _httpClient.PostAsync("/api/generate", jsonContent, ct);
+                using var jsonContent = JsonContent.Create(request);
+                using var response = await _httpClient.PostAsync("/api/generate", jsonContent, ct);
                 response.EnsureSuccessStatusCode();
 
                 var result = await response.Content.ReadFromJsonAsync<OllamaResponse>(cancellationToken: ct);
                 return result?.Response ?? string.Empty;
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.InternalServerError)
             {
                 throw new InvalidOperationException("Ollama service is not available or model is not loaded.", ex);
